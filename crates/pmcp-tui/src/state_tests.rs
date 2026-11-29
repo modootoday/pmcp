@@ -137,10 +137,9 @@ fn keys_for_the_session_go_nowhere_while_read_only() {
     app.update(Event::Sessions(vec![session("m", true, true)]));
     assert!(keys(&mut app, "hello").is_empty());
     keys(&mut app, "^n");
-    assert_eq!(
-        app.failure.as_ref().unwrap().code,
-        "unsupported_view_operation"
-    );
+    assert_eq!(app.panel, Panel::SpawnModal);
+    app.update(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+    assert_eq!(app.panel, Panel::Native);
 }
 
 #[test]
@@ -348,4 +347,72 @@ fn dock_priority_sort_busy_counter_alt_step_and_last_worker_toggle() {
     assert_eq!(app.target.as_deref(), Some("w3"));
     keys(&mut app, "^;");
     assert_eq!(app.target.as_deref(), Some("w2"));
+}
+
+#[test]
+fn palette_spawn_swap_lifecycle_and_interactive_mailbox_flow() {
+    let mut app = App::new(140, 40);
+    app.mailbox_configured = true;
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        session("w1", false, true),
+    ]));
+    keys(&mut app, "^p");
+    assert_eq!(app.panel, Panel::Palette);
+    for ch in ['w', '1'] {
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char(ch),
+            KeyModifiers::NONE,
+        )));
+    }
+    app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    assert_eq!(app.panel, Panel::Native);
+    assert_eq!(app.target.as_deref(), Some("w1"));
+
+    keys(&mut app, "^n");
+    assert_eq!(app.panel, Panel::SpawnModal);
+    for ch in ['w', '2'] {
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char(ch),
+            KeyModifiers::NONE,
+        )));
+    }
+    let spawn_eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    assert_eq!(
+        spawn_eff,
+        vec![Effect::SpawnWorker {
+            name: "w2".into(),
+            runtime: "agy".into(),
+            cwd: None,
+        }]
+    );
+
+    app.update(Event::Mailbox(Some(vec![
+        "msg-1 thread=t1 reply=none".into(),
+        "msg-2 thread=t2 reply=msg-1".into(),
+    ])));
+    assert_eq!(app.panel, Panel::Mailbox);
+    let ack_eff = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('a'),
+        KeyModifiers::NONE,
+    )));
+    assert_eq!(ack_eff, vec![Effect::AckMail { id: "msg-1".into() }]);
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('r'),
+        KeyModifiers::NONE,
+    )));
+    for ch in ['o', 'k'] {
+        app.update(Event::Key(KeyEvent::new(
+            KeyCode::Char(ch),
+            KeyModifiers::NONE,
+        )));
+    }
+    let reply_eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    assert_eq!(
+        reply_eff,
+        vec![Effect::ReplyMail {
+            id: "msg-1".into(),
+            text: "ok".into(),
+        }]
+    );
 }

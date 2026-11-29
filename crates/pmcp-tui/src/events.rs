@@ -37,6 +37,10 @@ pub enum Panel {
     Mailbox,
     ApprovalQueue,
     CopyMode,
+    Palette,
+    SwapModal,
+    SpawnModal,
+    LifecycleMenu,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,6 +80,7 @@ pub enum Event {
     Mailbox(Option<Vec<String>>),
     QuickAnswerDone { id: String },
     QuickAnswerStale { id: String },
+    OpNotice(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +120,29 @@ pub enum Effect {
         id: String,
     },
     ReadMailbox,
+    AckMail {
+        id: String,
+    },
+    ReplyMail {
+        id: String,
+        text: String,
+    },
+    SpawnWorker {
+        name: String,
+        runtime: String,
+        cwd: Option<String>,
+    },
+    SwapProvider {
+        id: String,
+        name: String,
+        target_runtime: String,
+        archive: String,
+        model: Option<String>,
+    },
+    Lifecycle {
+        id: String,
+        op: String,
+    },
     QuickAnswer {
         id: String,
         expected_hash: String,

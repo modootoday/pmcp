@@ -32,6 +32,10 @@ pub enum Action {
     Management,
     ApprovalQueue,
     JumpDialog,
+    Palette,
+    SpawnModal,
+    SwapModal,
+    LifecycleMenu,
     SplitVertical,
     SplitHorizontal,
     ToggleZoom,
@@ -108,6 +112,7 @@ impl Keys {
                 Some(Action::Observe(Some(c as usize - '0' as usize)))
             }
             KeyCode::Char('a') if !shift => Some(Action::ApprovalQueue),
+            KeyCode::Char('p') if !shift => Some(Action::Palette),
             KeyCode::Left if shift => Some(Action::Resize(ResizeDir::Left)),
             KeyCode::Right if shift => Some(Action::Resize(ResizeDir::Right)),
             KeyCode::Up if shift => Some(Action::Resize(ResizeDir::Up)),
@@ -150,6 +155,9 @@ impl Keys {
                 'w' => Action::Observe(None),
                 '1'..='9' => Action::Observe(Some(c as usize - '0' as usize)),
                 'n' => Action::WorkerMenu,
+                'p' => Action::Palette,
+                's' | 'S' => Action::SwapModal,
+                'x' | 'X' => Action::LifecycleMenu,
                 'c' => Action::Control,
                 'r' => Action::Release,
                 'R' => Action::FitWidth,
@@ -197,8 +205,8 @@ pub const HELP_LINES: &[&str] = &[
     "Control:     Ctrl-g c acquire input control | Ctrl-g r release control",
     "Layout:      Ctrl-g v vertical split | Ctrl-g - horizontal split | Ctrl-g z zoom | Ctrl-g f 2x2 wall",
     "Resize:      Ctrl-g Arrows / H J K L / Alt+Shift+Arrows resize dock or split ratio",
-    "Panels:      Ctrl-g h history | Ctrl-g b mailbox | Ctrl-g g management",
-    "System:      Ctrl-g l toggle Alt+ Lock | Ctrl-g d detach | Ctrl-g ! dismiss error | Ctrl-g Ctrl-g literal",
+    "Panels:      Ctrl-g p palette | Ctrl-g s swap | Ctrl-g n spawn | Ctrl-g x lifecycle | Ctrl-g h/b/g",
+    "System:      Ctrl-g l toggle Alt+ Lock | Ctrl-g d detach | Ctrl-g ! dismiss | Ctrl-g Ctrl-g literal",
 ];
 
 #[cfg(test)]
@@ -228,7 +236,12 @@ mod tests {
         k.feed(prefix);
         assert_eq!(k.feed(prefix), Outcome::Forward(prefix));
         k.feed(prefix);
-        assert_eq!(k.feed(key('x', KeyModifiers::NONE)), Outcome::Nothing);
+        assert_eq!(
+            k.feed(key('x', KeyModifiers::NONE)),
+            Outcome::Action(Action::LifecycleMenu)
+        );
+        k.feed(prefix);
+        assert_eq!(k.feed(key('Z', KeyModifiers::NONE)), Outcome::Nothing);
         k.feed(prefix);
         assert_eq!(
             k.feed(key('q', KeyModifiers::NONE)),

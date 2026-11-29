@@ -90,11 +90,28 @@ pub fn draw(frame: &mut Frame, app: &App) {
             .unwrap_or("session");
         let styled = cm.render_lines(name, overlay_rect.height as usize);
         frame.render_widget(Paragraph::new(styled), overlay_rect);
+    } else if app.panel == Panel::Palette
+        && let Some(p) = &app.palette
+    {
+        let styled = p.render_lines(&app.sessions, overlay_rect.height as usize);
+        frame.render_widget(Paragraph::new(styled), overlay_rect);
+    } else if app.panel == Panel::SwapModal
+        && let Some(sw) = &app.swap_modal
+    {
+        frame.render_widget(Paragraph::new(sw.render_lines()), overlay_rect);
+    } else if app.panel == Panel::SpawnModal
+        && let Some(sp) = &app.spawn_modal
+    {
+        frame.render_widget(Paragraph::new(sp.render_lines()), overlay_rect);
+    } else if app.panel == Panel::LifecycleMenu
+        && let Some(lc) = &app.lifecycle_modal
+    {
+        frame.render_widget(Paragraph::new(lc.render_lines()), overlay_rect);
     } else if app.panel == Panel::History {
         let page = app.history.iter().skip(app.history_top).cloned().collect();
         frame.render_widget(lines(page, overlay_rect), overlay_rect);
     } else if app.panel == Panel::Mailbox {
-        frame.render_widget(lines(app.mailbox.clone(), overlay_rect), overlay_rect);
+        frame.render_widget(lines(app.mailbox_display(), overlay_rect), overlay_rect);
     } else {
         draw_panes(frame, app, &p.panes);
     }

@@ -3,6 +3,10 @@ pub use crate::events::{Effect, Event, Failure, Panel, Phase, SessionInfo};
 use crate::input;
 use crate::keys::{KeymapPreset, Keys, Outcome};
 use crate::layout::{LayoutConfig, LayoutKind, plan_with};
+use crate::modals::{
+    LifecycleModal, LifecycleOp, LifecycleOutcome, PaletteModal, PaletteOutcome, SpawnModal,
+    SpawnOutcome, SwapModal, SwapOutcome,
+};
 use crate::screen;
 use std::collections::BTreeSet;
 
@@ -32,6 +36,8 @@ pub struct App {
     pub history: Vec<String>,
     pub history_top: usize,
     pub mailbox: Vec<String>,
+    pub mailbox_selected: usize,
+    pub mailbox_reply: Option<String>,
     pub mailbox_configured: bool,
     pub layout: LayoutConfig,
     pub focused_slot: usize,
@@ -46,6 +52,11 @@ pub struct App {
     pub mouse_enabled: bool,
     pub notify_on_dialog: bool,
     pub copy_mode: Option<CopyMode>,
+    pub palette: Option<PaletteModal>,
+    pub swap_modal: Option<SwapModal>,
+    pub spawn_modal: Option<SpawnModal>,
+    pub lifecycle_modal: Option<LifecycleModal>,
+    pub notice: Option<String>,
     pub keys: Keys,
     pub(crate) attached: Option<Attached>,
     pub(crate) serial: u64,
@@ -71,6 +82,8 @@ impl App {
             history: Vec::new(),
             history_top: 0,
             mailbox: Vec::new(),
+            mailbox_selected: 0,
+            mailbox_reply: None,
             mailbox_configured: false,
             layout: LayoutConfig::default(),
             focused_slot: 0,
@@ -85,6 +98,11 @@ impl App {
             mouse_enabled: true,
             notify_on_dialog: false,
             copy_mode: None,
+            palette: None,
+            swap_modal: None,
+            spawn_modal: None,
+            lifecycle_modal: None,
+            notice: None,
             keys: Keys::default(),
             attached: None,
             serial: 0,
@@ -207,6 +225,12 @@ impl App {
                     Vec::new()
                 }
                 Outcome::Forward(k) if self.panel == Panel::CopyMode => self.copy_mode_key(k),
+                Outcome::Forward(k) if self.panel == Panel::Palette => self.palette_key(k),
+                Outcome::Forward(k) if self.panel == Panel::SwapModal => self.swap_modal_key(k),
+                Outcome::Forward(k) if self.panel == Panel::SpawnModal => self.spawn_modal_key(k),
+                Outcome::Forward(k) if self.panel == Panel::LifecycleMenu => {
+                    self.lifecycle_modal_key(k)
+                }
                 Outcome::Forward(k) if matches!(self.panel, Panel::History | Panel::Mailbox) => {
                     self.panel_key(k)
                 }
@@ -283,6 +307,11 @@ impl App {
                         crate::summary::safe(&id)
                     ),
                 ));
+                Vec::new()
+            }
+            Event::OpNotice(msg) => {
+                self.failure = None;
+                self.notice = Some(msg);
                 Vec::new()
             }
             other => self.control_event(other),
@@ -587,6 +616,130 @@ impl App {
                 Vec::new()
             }
             CopyOutcome::Copy(text) => vec![Effect::CopyClipboard(text)],
+        }
+    }
+
+    fn palette_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let Some(p) = self.palette.as_mut() else {
+            self.panel = Panel::Native;
+            return Vec::new();
+        };
+        match p.handle_key(k, &self.sessions) {
+            PaletteOutcome::Stay => Vec::new(),
+            PaletteOutcome::Close => {
+                self.palette = None;
+                self.panel = Panel::Native;
+                Vec::new()
+            }
+            PaletteOutcome::FocusSession(id) => {
+                self.palette = None;
+                self.panel = Panel::Native;
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    if self.main().is_some_and(|m| m.id == id) {
+                        self.focused_slot = 0;
+                    } else {
+                        self.dual_worker = Some(id.clone());
+                        self.focused_slot = 1;
+                    }
+                }
+                let mut effects = self.retarget(Some(id));
+                effects.extend(self.sync_extra_slots());
+                effects
+            }
+            PaletteOutcome::RunAction(action) => {
+                self.palette = None;
+                self.panel = Panel::Native;
+                self.act(action)
+            }
+        }
+    }
+
+    fn swap_modal_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let Some(sw) = self.swap_modal.as_mut() else {
+            self.panel = Panel::Native;
+            return Vec::new();
+        };
+        match sw.handle_key(k) {
+            SwapOutcome::Stay => Vec::new(),
+            SwapOutcome::Close => {
+                self.swap_modal = None;
+                self.panel = Panel::Native;
+                Vec::new()
+            }
+            SwapOutcome::Submit {
+                id,
+                name,
+                target_runtime,
+                archive,
+                model,
+            } => {
+                self.swap_modal = None;
+                self.panel = Panel::Native;
+                vec![Effect::SwapProvider {
+                    id,
+                    name,
+                    target_runtime,
+                    archive,
+                    model,
+                }]
+            }
+        }
+    }
+
+    fn spawn_modal_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let Some(sp) = self.spawn_modal.as_mut() else {
+            self.panel = Panel::Native;
+            return Vec::new();
+        };
+        match sp.handle_key(k) {
+            SpawnOutcome::Stay => Vec::new(),
+            SpawnOutcome::Close => {
+                self.spawn_modal = None;
+                self.panel = Panel::Native;
+                Vec::new()
+            }
+            SpawnOutcome::Submit { name, runtime, cwd } => {
+                self.spawn_modal = None;
+                self.panel = Panel::Native;
+                vec![Effect::SpawnWorker { name, runtime, cwd }]
+            }
+        }
+    }
+
+    fn lifecycle_modal_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let Some(lc) = self.lifecycle_modal.as_mut() else {
+            self.panel = Panel::Native;
+            return Vec::new();
+        };
+        match lc.handle_key(k) {
+            LifecycleOutcome::Stay => Vec::new(),
+            LifecycleOutcome::Close => {
+                self.lifecycle_modal = None;
+                self.panel = Panel::Native;
+                Vec::new()
+            }
+            LifecycleOutcome::Execute { id, op } => {
+                self.lifecycle_modal = None;
+                self.panel = Panel::Native;
+                match op {
+                    LifecycleOp::DetachAll => vec![Effect::Lifecycle {
+                        id,
+                        op: "detach".into(),
+                    }],
+                    LifecycleOp::StopSigterm => vec![Effect::Lifecycle {
+                        id,
+                        op: "kill".into(),
+                    }],
+                    LifecycleOp::RemoveExited => vec![Effect::Lifecycle {
+                        id,
+                        op: "remove".into(),
+                    }],
+                    LifecycleOp::FitWidth => self.fit_current_width(),
+                }
+            }
         }
     }
 

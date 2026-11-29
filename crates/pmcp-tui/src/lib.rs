@@ -15,6 +15,7 @@ pub mod input;
 pub mod keys;
 pub mod layout;
 pub mod mailbox_panel;
+pub mod modals;
 mod panels;
 pub mod screen;
 pub mod state;

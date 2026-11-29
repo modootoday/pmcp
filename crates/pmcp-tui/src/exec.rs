@@ -192,6 +192,19 @@ impl Exec {
                     Some(m) => read_mailbox(&m),
                     None => Event::Mailbox(None),
                 },
+                Effect::AckMail { id } => ack_mail(&mailbox, &id),
+                Effect::ReplyMail { id, text } => reply_mail(&mailbox, &id, &text),
+                Effect::SpawnWorker { name, runtime, cwd } => {
+                    spawn_worker(&host, &name, &runtime, cwd.as_deref())
+                }
+                Effect::SwapProvider {
+                    id,
+                    name,
+                    target_runtime,
+                    archive,
+                    model,
+                } => swap_provider(&host, &id, &name, &target_runtime, &archive, model.as_deref()),
+                Effect::Lifecycle { id, op } => lifecycle_op(&host, &id, &op),
                 Effect::QuickAnswer {
                     id,
                     expected_hash,
@@ -322,5 +335,126 @@ fn quick_answer(host: &PtyHost, id: String, expected_hash: &str, bytes: &[u8]) -
     match sent {
         Ok(()) => Event::QuickAnswerDone { id },
         Err(why) => Event::Failed(Failure::new("approval", "quick_answer_failed", why)),
+    }
+}
+
+fn pmcp_bin(mailbox: &Option<Arc<Mailbox>>) -> PathBuf {
+    if let Some(m) = mailbox {
+        return m.pmcp.clone();
+    }
+    std::env::var_os("PMCP_BIN").map_or_else(|| PathBuf::from("pmcp"), PathBuf::from)
+}
+
+fn ack_mail(mailbox: &Option<Arc<Mailbox>>, id: &str) -> Event {
+    let bin = pmcp_bin(mailbox);
+    let out = std::process::Command::new(bin)
+        .args(["sessions", "ack", id])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => Event::OpNotice(format!("ACKed message {}", safe(id))),
+        Ok(o) => Event::Failed(Failure::new(
+            "mailbox",
+            "ack_failed",
+            String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        )),
+        Err(e) => Event::Failed(Failure::new("mailbox", "pmcp_unavailable", e.to_string())),
+    }
+}
+
+fn reply_mail(mailbox: &Option<Arc<Mailbox>>, id: &str, text: &str) -> Event {
+    let bin = pmcp_bin(mailbox);
+    let out = std::process::Command::new(bin)
+        .args(["sessions", "reply", id, "--wake", text])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => {
+            Event::OpNotice(format!("Replied (--wake) to {}", safe(id)))
+        }
+        Ok(o) => Event::Failed(Failure::new(
+            "mailbox",
+            "reply_failed",
+            String::from_utf8_lossy(&o.stderr).trim().to_string(),
+        )),
+        Err(e) => Event::Failed(Failure::new("mailbox", "pmcp_unavailable", e.to_string())),
+    }
+}
+
+fn spawn_worker(host: &PtyHost, name: &str, runtime: &str, cwd: Option<&str>) -> Event {
+    let profile = if runtime == "antigravity" { "agy" } else { runtime };
+    let mut req = json!({
+        "op": "spawn",
+        "name": name,
+        "argv": [profile],
+        "profile": profile,
+        "cols": 120,
+        "rows": 40,
+        "labels": host.labels,
+    });
+    if let Some(dir) = cwd {
+        req["cwd"] = json!(dir);
+    }
+    let reply = host.call(req);
+    if reply["ok"] == true {
+        Event::OpNotice(format!("Spawned {} ({})", safe(name), safe(runtime)))
+    } else {
+        Event::Failed(failure("spawn", &reply))
+    }
+}
+
+fn swap_provider(
+    host: &PtyHost,
+    id: &str,
+    name: &str,
+    target_runtime: &str,
+    archive: &str,
+    model: Option<&str>,
+) -> Event {
+    let bin = pmcp_bin(&None);
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args([
+        "harness",
+        "history",
+        "swap",
+        id,
+        target_runtime,
+        archive,
+        &host.socket.to_string_lossy(),
+    ]);
+    if let Some(m) = model {
+        cmd.arg(m);
+    }
+    cmd.args(["--name", name, "--detach"]);
+    let out = cmd.stdin(std::process::Stdio::null()).output();
+    match out {
+        Ok(o) if o.status.success() => Event::OpNotice(format!(
+            "Swapped {} -> {}",
+            safe(name),
+            safe(target_runtime)
+        )),
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            let msg = if err.is_empty() {
+                String::from_utf8_lossy(&o.stdout).trim().to_string()
+            } else {
+                err
+            };
+            Event::Failed(Failure::new("swap", "swap_failed", safe(&msg)))
+        }
+        Err(e) => Event::Failed(Failure::new("swap", "pmcp_unavailable", e.to_string())),
+    }
+}
+
+fn lifecycle_op(host: &PtyHost, id: &str, op: &str) -> Event {
+    let req = match op {
+        "kill" => json!({ "op": "kill", "id": id, "signal": "TERM" }),
+        _ => json!({ "op": op, "id": id }),
+    };
+    let reply = host.call(req);
+    if reply["ok"] == true {
+        Event::OpNotice(format!("Lifecycle {op} succeeded on {}", safe(id)))
+    } else {
+        Event::Failed(failure("lifecycle", &reply))
     }
 }

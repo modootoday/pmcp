@@ -2,6 +2,7 @@ use crate::approval::pending_dialogs;
 use crate::events::{Effect, Failure, Panel, Phase};
 use crate::keys::{Action, ResizeDir};
 use crate::layout::{LayoutKind, MAX_DOCK_COLS, MAX_SPLIT_PCT, MIN_DOCK_COLS, MIN_SPLIT_PCT};
+use crate::modals::{LifecycleModal, PaletteModal, SpawnModal, SwapModal};
 use crate::state::App;
 
 // Leaving the controlled session (another target, a panel, detach) gives control back first, as
@@ -21,6 +22,38 @@ impl App {
             }
             Action::Dismiss => {
                 self.failure = None;
+                self.notice = None;
+                Vec::new()
+            }
+            Action::Palette => {
+                if self.panel == Panel::Palette {
+                    self.palette = None;
+                    self.panel = Panel::Native;
+                } else {
+                    self.palette = Some(PaletteModal::open());
+                    self.panel = Panel::Palette;
+                }
+                Vec::new()
+            }
+            Action::SwapModal => {
+                let Some(info) = self.target_info().cloned() else {
+                    return self.fail("swap", "target_unavailable", "No session is shown.");
+                };
+                self.swap_modal = Some(SwapModal::open(&info));
+                self.panel = Panel::SwapModal;
+                Vec::new()
+            }
+            Action::WorkerMenu | Action::SpawnModal => {
+                self.spawn_modal = Some(SpawnModal::open());
+                self.panel = Panel::SpawnModal;
+                Vec::new()
+            }
+            Action::LifecycleMenu => {
+                let Some(info) = self.target_info().cloned() else {
+                    return self.fail("lifecycle", "target_unavailable", "No session is shown.");
+                };
+                self.lifecycle_modal = Some(LifecycleModal::open(&info));
+                self.panel = Panel::LifecycleMenu;
                 Vec::new()
             }
             Action::ToggleLock => {
@@ -80,7 +113,6 @@ impl App {
             }
             Action::Control => self.acquire(),
             Action::Release => self.begin_release(None),
-            Action::WorkerMenu => self.fail("worker-menu", "unsupported_view_operation", NO_GROUPS),
             leaving => match self.phase {
                 Phase::Controlled | Phase::Connecting => self.begin_release(Some(leaving)),
                 Phase::Acquiring | Phase::Releasing => self.fail(
@@ -350,8 +382,6 @@ impl App {
     }
 }
 
-const NO_GROUPS: &str =
-    "Start a worker with pmcp tui start-worker --runtime <id>; it appears in the dock.";
 const NO_MAILBOX: &str =
     "Start pmcp-tui with --mailbox-config and --actor-file to observe inbox metadata.";
 const UNKNOWN: &str =

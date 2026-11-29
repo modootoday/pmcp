@@ -201,20 +201,26 @@ pub fn coordination_lines(app: &App) -> Vec<String> {
         ];
     }
     let alive = app.sessions.iter().filter(|s| s.alive).count();
+    let dead = app.sessions.len().saturating_sub(alive);
     let dialogs = pending_dialogs(app).len();
     let busy = app
         .sessions
         .iter()
         .filter(|s| s.alive && matches!(s.status.as_str(), "busy" | "starting" | "working"))
         .count();
+    let idle = alive.saturating_sub(dialogs + busy);
+    let status_row = match &app.notice {
+        Some(msg) => safe(msg),
+        None => "No automatic wake or input replay from this view.".into(),
+    };
     vec![
         target,
         format!(
-            "FLEET: {alive}/{} alive | DIALOG: {dialogs} | BUSY: {busy}",
+            "FLEET: {alive}/{} alive | DIALOG: {dialogs} | BUSY: {busy} | IDLE: {idle} | DEAD: {dead}",
             app.sessions.len()
         ),
-        "No automatic wake or input replay from this view.".into(),
-        "HINT: Alt+a / Ctrl-g a Approvals | Ctrl-g v/- Split | Ctrl-g R Fit | Ctrl-g d Detach | Ctrl-g ? Keys".into(),
+        status_row,
+        "HINT: Ctrl-g p Palette | Ctrl-g s Swap | Ctrl-g n Spawn | Ctrl-g x Ops | Ctrl-g d Detach | Ctrl-g ? Keys".into(),
     ]
 }
 
