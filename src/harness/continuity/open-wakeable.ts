@@ -111,7 +111,11 @@ async function resolveWritableRoots(
   ];
 }
 
-function attachPty(binary: string, id: string, socket: string): Promise<number> {
+function attachPty(
+  binary: string,
+  id: string,
+  socket: string,
+): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, ["attach", id, "--socket", socket], {
       stdio: "inherit",
