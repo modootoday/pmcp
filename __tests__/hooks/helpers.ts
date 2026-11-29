@@ -84,11 +84,12 @@ export interface Outcome {
 export async function decide(
   input: HookInput,
   policy: CompiledPolicy,
-  options: { git?: GitProbe; store?: SessionStore } = {},
+  options: { git?: GitProbe; policySha256?: string; store?: SessionStore } = {},
 ): Promise<Decision> {
   return dispatch(input, policy, {
     log: silentLogger,
     git: options.git ?? noGit,
+    ...(options.policySha256 ? { policySha256: options.policySha256 } : {}),
     store: options.store ?? scratchStore(),
     now: () => 0,
   });

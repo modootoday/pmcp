@@ -249,6 +249,11 @@ fn approval_queue_enforces_toctou_hash_and_high_risk_native_pane_lock() {
 
 #[test]
 fn auto_control_main_only_controls_main_and_never_workers() {
+    let mut observe_default = App::new(160, 48);
+    let init_eff = observe_default.update(Event::Sessions(vec![session("m", true, true)]));
+    assert!(!observe_default.auto_control_main);
+    assert!(!init_eff.iter().any(|e| matches!(e, Effect::Acquire { .. })));
+
     let mut app = App::new(160, 48);
     app.auto_control_main = true;
     let eff = app.update(Event::Sessions(vec![

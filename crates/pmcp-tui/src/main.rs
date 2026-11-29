@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
-                [--keymap default|tmux] [--prefix <char>] [--auto-control-main|--no-auto-control-main]
+                [--keymap default|tmux] [--prefix <char>] [--control|--auto-control-main|--no-auto-control-main]
                 [--fit-width] [--mouse|--no-mouse] [--theme dark|light|high-contrast|ansi16]
                 [--group-by status|team|runtime] [--kitty-keys] [--notify]
                 [--mailbox-config <pmcp.toml> --actor-file <file>]
@@ -61,7 +61,7 @@ fn parse() -> Result<Args, String> {
         .ok()
         .and_then(|s| s.chars().next())
         .unwrap_or('g');
-    let mut auto_control_main = true;
+    let mut auto_control_main = false;
     let mut fit_width = false;
     let mut mouse = None;
     let mut theme = None;
@@ -99,7 +99,7 @@ fn parse() -> Result<Args, String> {
                     .ok_or(format!("--prefix needs one ASCII character\n{USAGE}"))?;
                 prefix = ch;
             }
-            "--auto-control-main" => auto_control_main = true,
+            "--control" | "--auto-control-main" => auto_control_main = true,
             "--no-auto-control-main" => auto_control_main = false,
             "--fit-width" => fit_width = true,
             "--mouse" => mouse = Some(true),

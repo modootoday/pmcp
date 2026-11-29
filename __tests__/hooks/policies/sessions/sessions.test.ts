@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { RuntimeId } from "../../../../src/hooks/contract.js";
+import { ptyDrifted } from "../../../../src/hooks/policies/sessions/registry.js";
 import { RUNTIMES } from "../../../../src/hooks/runtimes/index.js";
 import type { SessionStore } from "../../../../src/sessions/types.js";
 import {
@@ -365,5 +366,56 @@ describe.each(BOTH)("sessions.registry on %s payloads", (runtime) => {
     expect(store.registry.list().map((record) => record.session)).toEqual([
       "alivebeef-0000",
     ]);
+  });
+
+  it("refreshes dead pid, stale startPolicy, and old pty host on resume without session_start", async () => {
+    const store = scratchStore();
+    const session = sessionOf(runtime);
+    store.registry.upsert(session, {
+      pid: 2 ** 30,
+      startPolicy: "stale-policy-sha",
+      pty: {
+        socket: "/tmp/stale.sock",
+        session: "s1",
+        instance: "999999999-stale",
+      },
+    });
+    await decide(
+      input(runtime, "PreToolUse.Bash", { tool_input: { command: "ls -la" } }),
+      policy,
+      { store, policySha256: "fresh-policy-sha" },
+    );
+    const refreshed = store.registry.get(session);
+    expect(refreshed?.pid).not.toBe(2 ** 30);
+    expect(refreshed?.pid).toEqual(expect.any(Number));
+    expect(refreshed?.startPolicy).toBe("fresh-policy-sha");
+    expect(refreshed?.pty).toBeUndefined();
+    expect(store.registry.list()[0]?.live).toBe(true);
+    expect(
+      ptyDrifted(
+        {
+          session,
+          pty: { socket: "/tmp/a.sock", session: "s1", instance: "100-old" },
+        } as any,
+        {
+          PMCP_PTY_SOCKET: "/tmp/a.sock",
+          PMCP_PTY_SESSION: "s1",
+          PMCP_PTY_INSTANCE: "200-new",
+        },
+      ),
+    ).toBe(true);
+    expect(
+      ptyDrifted(
+        {
+          session,
+          pty: { socket: "/tmp/a.sock", session: "s1", instance: "100-old" },
+        } as any,
+        {
+          PMCP_PTY_SOCKET: "/tmp/a.sock",
+          PMCP_PTY_SESSION: "s1",
+          PMCP_PTY_INSTANCE: "100-old",
+        },
+      ),
+    ).toBe(false);
   });
 });

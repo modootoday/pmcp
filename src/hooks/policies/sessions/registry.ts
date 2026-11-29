@@ -1,6 +1,6 @@
 import type { HookInput } from "../../contract.js";
-import { runtimePid } from "../../../sessions/liveness.js";
-import { ptyFields } from "../../../sessions/wake/pty-ref.js";
+import { alive, runtimePid } from "../../../sessions/liveness.js";
+import { ptyFields, ptyRef } from "../../../sessions/wake/pty-ref.js";
 import { notifyHost } from "./pty-events.js";
 import type { SessionRecord } from "../../../sessions/types.js";
 import { noOptions, pass, type Policy } from "../types.js";
@@ -40,6 +40,23 @@ function fields(input: HookInput): Partial<SessionRecord> {
   return { ...cwd, status: "working", lastAction: action };
 }
 
+export function ptyDrifted(
+  record: SessionRecord | null,
+  env: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const inst = env["PMCP_PTY_INSTANCE"];
+  const sock = env["PMCP_PTY_SOCKET"];
+  const sess = env["PMCP_PTY_SESSION"];
+  if (!inst && !sock && !sess) return false;
+  const cur = record ? ptyRef(record) : null;
+  if (!cur) return Boolean(inst && sock && sess);
+  return (
+    (Boolean(inst) && cur.instance !== inst) ||
+    (Boolean(sock) && cur.socket !== sock) ||
+    (Boolean(sess) && cur.session !== sess)
+  );
+}
+
 // Capture the runtime pid so liveness does not depend only on heartbeat timing.
 export const registry: Policy<object> = {
   id: "sessions.registry",
@@ -56,8 +73,13 @@ export const registry: Policy<object> = {
       return pass;
     }
     const known = ctx.store.registry.get(session);
+    const dead = known?.pid !== undefined && !alive(known.pid);
+    // Resumed sessions (after daemon restart) skip SessionStart; refresh dead pid / drifted pty ref.
     const starting =
-      known?.pid === undefined || input.event === "session_start";
+      known?.pid === undefined ||
+      input.event === "session_start" ||
+      dead ||
+      ptyDrifted(known, process.env);
     const runtime = starting ? runtimePid() : undefined;
     const pid = runtime === undefined ? {} : { pid: runtime };
     const runtimeField =
@@ -66,9 +88,15 @@ export const registry: Policy<object> = {
         : {};
     // The pmcp-pty host this runtime runs in, when it is the hosted process itself.
     const hosted = runtime === undefined ? {} : ptyFields(process.env, runtime);
+    const clearStalePty =
+      starting &&
+      known !== null &&
+      hosted.pty === undefined &&
+      known["pty"] !== undefined
+        ? { pty: undefined }
+        : {};
     // The policy a session started under, so status can say when it predates the current one.
-    const policy =
-      starting && ctx.policySha256 ? { startPolicy: ctx.policySha256 } : {};
+    const policy = starting ? { startPolicy: ctx.policySha256 } : {};
     const wake = input.session.wakeUrl
       ? { wakeUrl: input.session.wakeUrl }
       : {};
@@ -78,6 +106,7 @@ export const registry: Policy<object> = {
       ...pid,
       ...policy,
       ...wake,
+      ...clearStalePty,
       ...hosted,
     });
     notifyHost(record, input, ctx.store.dir);
