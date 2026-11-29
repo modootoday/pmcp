@@ -47,14 +47,10 @@ export function ptyDrifted(
   const inst = env["PMCP_PTY_INSTANCE"];
   const sock = env["PMCP_PTY_SOCKET"];
   const sess = env["PMCP_PTY_SESSION"];
-  if (!inst && !sock && !sess) return false;
+  if (!inst || !sock || !sess) return false;
   const cur = record ? ptyRef(record) : null;
-  if (!cur) return Boolean(inst && sock && sess);
-  return (
-    (Boolean(inst) && cur.instance !== inst) ||
-    (Boolean(sock) && cur.socket !== sock) ||
-    (Boolean(sess) && cur.session !== sess)
-  );
+  if (!cur) return true;
+  return cur.instance !== inst || cur.socket !== sock || cur.session !== sess;
 }
 
 // Capture the runtime pid so liveness does not depend only on heartbeat timing.
@@ -89,7 +85,7 @@ export const registry: Policy<object> = {
     // The pmcp-pty host this runtime runs in, when it is the hosted process itself.
     const hosted = runtime === undefined ? {} : ptyFields(process.env, runtime);
     const clearStalePty =
-      starting &&
+      dead &&
       known !== null &&
       hosted.pty === undefined &&
       known["pty"] !== undefined
