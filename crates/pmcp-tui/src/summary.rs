@@ -1,5 +1,9 @@
+use crate::approval::pending_dialogs;
 use crate::keys::HELP;
+use crate::layout::LayoutKind;
 use crate::state::{App, Panel, Phase};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
 
 // Text for the dock, coordination and status rows, worded like the tmux workspace's panels.
 pub fn safe(value: &str) -> String {
@@ -16,11 +20,27 @@ fn short(id: &str) -> &str {
     &id[..id.len().min(8)]
 }
 
+pub fn age_label(since_ms: u64, now_ms: u64) -> String {
+    if since_ms == 0 || now_ms < since_ms {
+        return String::new();
+    }
+    let secs = (now_ms - since_ms) / 1000;
+    if secs < 60 {
+        format!("{secs}s")
+    } else if secs < 3600 {
+        format!("{}m", secs / 60)
+    } else {
+        format!("{}h", secs / 3600)
+    }
+}
+
 pub fn dock_lines(app: &App) -> Vec<String> {
     let mut lines = vec!["WORKERS / observe only".to_string()];
     for (i, w) in app.workers().iter().enumerate() {
         let shown = if app.target.as_ref() == Some(&w.id) {
             ">"
+        } else if w.alive && w.status == "dialog" {
+            "!"
         } else {
             " "
         };
@@ -40,15 +60,87 @@ pub fn dock_lines(app: &App) -> Vec<String> {
     lines.extend(
         [
             "",
+            "Alt+a / Ctrl-g a: approvals",
+            "Ctrl-g v/-: split | z: zoom",
             "Ctrl-g w: observe worker",
             "Ctrl-g m: return to main",
-            "Ctrl-g g: management",
-            "Ctrl-g d: detach view",
-            "Ctrl-g !: dismiss error",
-            "Ctrl-g ?: keys",
+            "Ctrl-g d: detach | ?: keys",
         ]
         .map(String::from),
     );
+    lines
+}
+
+pub fn dock_styled_lines(app: &App, now_ms: u64) -> Vec<Line<'static>> {
+    let dialogs = pending_dialogs(app).len();
+    let workers = app.workers();
+    let alive = workers.iter().filter(|w| w.alive).count();
+    let header = if dialogs > 0 {
+        format!("WORKERS ({alive} alive | {dialogs} DIALOG)")
+    } else {
+        "WORKERS / observe only".to_string()
+    };
+    let mut lines = vec![Line::from(Span::styled(
+        header,
+        Style::default().add_modifier(Modifier::BOLD),
+    ))];
+    for (i, w) in workers.iter().enumerate() {
+        let shown = if app.target.as_ref() == Some(&w.id) {
+            ">"
+        } else if w.alive && w.status == "dialog" {
+            "!"
+        } else {
+            " "
+        };
+        let (badge, style) = if !w.alive {
+            (
+                "[DEAD]",
+                Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
+            )
+        } else {
+            match w.status.as_str() {
+                "dialog" => (
+                    "[DIALOG]",
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                "busy" | "starting" => ("[BUSY]", Style::default().fg(Color::Cyan)),
+                "idle" => ("[IDLE]", Style::default().fg(Color::Green)),
+                _ => ("[OTHER]", Style::default().fg(Color::Gray)),
+            }
+        };
+        let age = age_label(w.state_since, now_ms);
+        let suffix = if age.is_empty() {
+            String::new()
+        } else {
+            format!(" {age}")
+        };
+        let prefix = format!(
+            "{shown}{}. {} {} ",
+            i + 1,
+            safe(&w.runtime),
+            safe(short(&w.name))
+        );
+        lines.push(Line::from(vec![
+            Span::raw(prefix),
+            Span::styled(badge, style),
+            Span::raw(suffix),
+        ]));
+    }
+    lines.push(Line::from(""));
+    for hint in [
+        "Alt+a / Ctrl-g a: approvals",
+        "Ctrl-g v/-: split | z: zoom",
+        "Ctrl-g f: 2x2 wall | l: lock",
+        "Ctrl-g w: worker | m: main",
+        "Ctrl-g d: detach | ?: keys",
+    ] {
+        lines.push(Line::from(Span::styled(
+            hint,
+            Style::default().fg(Color::DarkGray),
+        )));
+    }
     lines
 }
 
@@ -81,14 +173,20 @@ pub fn coordination_lines(app: &App) -> Vec<String> {
         ];
     }
     let alive = app.sessions.iter().filter(|s| s.alive).count();
+    let dialogs = pending_dialogs(app).len();
+    let busy = app
+        .sessions
+        .iter()
+        .filter(|s| s.alive && s.status == "busy")
+        .count();
     vec![
         target,
         format!(
-            "{} sessions / {alive} alive, hosted by pmcp-pty",
+            "FLEET: {alive}/{} alive | DIALOG: {dialogs} | BUSY: {busy}",
             app.sessions.len()
         ),
         "No automatic wake or input replay from this view.".into(),
-        "Native OAuth, trust and permissions remain in their native screens.".into(),
+        "HINT: Alt+a / Ctrl-g a Approval Queue | Ctrl-g v/- Split | Ctrl-g ? Keys".into(),
     ]
 }
 
@@ -96,8 +194,26 @@ pub fn status_line(app: &App) -> String {
     if app.panel == Panel::Help {
         return HELP.to_string();
     }
-    match &app.failure {
-        Some(f) => format!("{} | ERROR {}", target_status(app), safe(&f.code)),
-        None => format!("{} | Ctrl-g ? keys", target_status(app)),
+    let mut parts = Vec::new();
+    match app.layout.kind {
+        LayoutKind::Single => {}
+        LayoutKind::Zoom => parts.push("ZOOM".to_string()),
+        LayoutKind::DualVertical | LayoutKind::DualHorizontal => {
+            parts.push(format!("DUAL[{}]", app.focused_slot + 1));
+        }
+        LayoutKind::Wall => parts.push("WALL".to_string()),
     }
+    parts.push(target_status(app));
+    let dialogs = pending_dialogs(app).len();
+    if dialogs > 0 {
+        parts.push(format!("[!] {dialogs} DIALOG"));
+    }
+    if app.keys.locked {
+        parts.push("LOCK".to_string());
+    }
+    match &app.failure {
+        Some(f) => parts.push(format!("ERROR {}", safe(&f.code))),
+        None => parts.push("Ctrl-g ? keys".to_string()),
+    }
+    parts.join(" | ")
 }

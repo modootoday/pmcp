@@ -47,16 +47,37 @@ impl PtyHost {
             if o["ok"] != true {
                 continue;
             }
+            let status = text(&o, "status");
+            let mut dialog_lines = Vec::new();
+            if status == "dialog"
+                && let Ok(detail) = request(
+                    &self.socket,
+                    &Request::Observe {
+                        id: id.clone(),
+                        lines: Some(16),
+                    },
+                )
+                && let Some(arr) = detail["tail_lines"].as_array()
+            {
+                dialog_lines = arr
+                    .iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect();
+            }
             out.push(SessionInfo {
                 name: Some(text(s, "name"))
                     .filter(|n| !n.is_empty())
                     .unwrap_or_else(|| id.clone()),
                 runtime: text(&o, "runtime"),
-                status: text(&o, "status"),
+                status,
                 alive: o["alive"] == true,
                 cols: o["size"]["cols"].as_u64().unwrap_or(80) as u16,
                 rows: o["size"]["rows"].as_u64().unwrap_or(24) as u16,
                 main: s["labels"]["pmcp.role"] == "main",
+                screen_hash: text(&o, "screen_hash"),
+                dialog_kind: o["dialog_kind"].as_str().map(String::from),
+                dialog_lines,
+                state_since: o["state_since"].as_u64().unwrap_or(0),
                 id,
             });
         }

@@ -105,6 +105,10 @@ impl Session {
                 exit: None,
                 ever_idle: false,
                 version: None,
+                last_status: None,
+                state_since: SystemTime::now()
+                    .duration_since(SystemTime::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64),
             }),
             changed: Condvar::new(),
             attachers: Mutex::new(Some(Vec::new())),

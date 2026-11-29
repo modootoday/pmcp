@@ -98,6 +98,12 @@ impl App {
                 self.token = None;
                 self.phase = Phase::ReadOnly;
                 self.attached = None;
+                if let Some(id) = self.pending_focus_control.take() {
+                    let mut effects = self.retarget(Some(id));
+                    effects.extend(self.sync_extra_slots());
+                    effects.extend(self.acquire());
+                    return effects;
+                }
                 let target = self.target.clone();
                 let mut effects = self.retarget(target);
                 if let Some(a) = self.pending.take() {

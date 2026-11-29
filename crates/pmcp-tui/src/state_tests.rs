@@ -14,6 +14,10 @@ pub(crate) fn session(id: &str, main: bool, alive: bool) -> SessionInfo {
         cols: 30,
         rows: 6,
         main,
+        screen_hash: String::new(),
+        dialog_kind: None,
+        dialog_lines: Vec::new(),
+        state_since: 0,
     }
 }
 
@@ -152,7 +156,7 @@ fn split_compact_and_tiny_terminals_render() {
     });
     let split = screen(&app, 160, 48);
     assert!(split.contains("› \u{C548}\u{B155} main"), "{split}");
-    assert!(split.contains("WORKERS / observe only") && split.contains(" 1. fake n-w1 idle"));
+    assert!(split.contains("WORKERS / observe only") && split.contains(" 1. fake n-w1 [IDLE]"));
     assert!(split.contains("TARGET MAIN n-m | OBSERVE / INPUT OFF"));
     assert!(
         split
@@ -169,11 +173,144 @@ fn split_compact_and_tiny_terminals_render() {
     let management = screen(&app, 100, 30);
     assert!(management.contains("WORKERS") && management.contains("TARGET MAIN"));
     keys(&mut app, "^?");
-    assert!(screen(&app, 100, 30).contains("m main; n add worker"));
+    assert!(screen(&app, 100, 30).contains("m/Alt+0 main"));
 
     let tiny = screen(&app, 39, 11);
     assert!(
         tiny.contains("terminal is 39x11") && tiny.contains("at least 40x12"),
         "{tiny}"
     );
+}
+
+#[test]
+fn approval_queue_enforces_toctou_hash_and_high_risk_native_pane_lock() {
+    let mut app = App::new(160, 48);
+    let mut normal = session("w1", false, true);
+    normal.status = "dialog".into();
+    normal.screen_hash = "aaaa1111bbbb2222".into();
+    normal.dialog_kind = Some("run-command".into());
+    normal.dialog_lines = vec!["Run command: git status --short".into()];
+
+    let mut risky = session("w2", false, true);
+    risky.status = "dialog".into();
+    risky.screen_hash = "cccc3333dddd4444".into();
+    risky.dialog_kind = Some("run-command".into());
+    risky.dialog_lines = vec!["Run command: git push origin main --tags".into()];
+
+    app.notify_on_dialog = true;
+    let init = app.update(Event::Sessions(vec![
+        session("m", true, true),
+        normal,
+        risky,
+    ]));
+    assert!(init.contains(&Effect::Bell));
+
+    // Open Centralized Approval Queue via Ctrl-g a.
+    keys(&mut app, "^a");
+    assert_eq!(app.panel, Panel::ApprovalQueue);
+    let view = screen(&app, 160, 48);
+    assert!(view.contains("APPROVAL QUEUE (2 pending)"), "{view}");
+    assert!(view.contains("[NORMAL]"), "{view}");
+    assert!(view.contains("[HIGH RISK]"), "{view}");
+
+    // Normal dialog allows quick-answer guarded by screen_hash.
+    let ans = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('1'),
+        KeyModifiers::NONE,
+    )));
+    assert_eq!(
+        ans,
+        vec![Effect::QuickAnswer {
+            id: "w1".into(),
+            expected_hash: "aaaa1111bbbb2222".into(),
+            bytes: b"1\r".to_vec(),
+        }]
+    );
+
+    // Move down to HIGH RISK item: quick-answer is refused; Enter focuses + acquires control.
+    app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)));
+    let denied = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('1'),
+        KeyModifiers::NONE,
+    )));
+    assert!(denied.is_empty());
+    assert_eq!(
+        app.failure.as_ref().map(|f| f.code.as_str()),
+        Some("high_risk_native_required")
+    );
+
+    let focused = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
+    assert_eq!(app.panel, Panel::Native);
+    assert_eq!(app.target.as_deref(), Some("w2"));
+    assert!(focused.contains(&Effect::Acquire { id: "w2".into() }));
+}
+
+#[test]
+fn auto_control_main_only_controls_main_and_never_workers() {
+    let mut app = App::new(160, 48);
+    app.auto_control_main = true;
+    let eff = app.update(Event::Sessions(vec![
+        session("m", true, true),
+        session("w1", false, true),
+    ]));
+    assert!(eff.contains(&Effect::Acquire { id: "m".into() }));
+    app.update(Event::Leased { token: "t".into() });
+    app.update(Event::Writable { serial: 2 });
+
+    // Switching to worker releases main and keeps worker OBSERVE / INPUT OFF.
+    let leave = keys(&mut app, "^1");
+    assert!(leave.iter().any(|e| matches!(e, Effect::Release { .. })));
+    let after = app.update(Event::Released);
+    assert_eq!(app.target.as_deref(), Some("w1"));
+    assert_eq!(app.phase, crate::events::Phase::ReadOnly);
+    assert!(!after.iter().any(|e| matches!(e, Effect::Acquire { .. })));
+}
+
+#[test]
+fn dual_pane_zoom_wall_and_focus_only_resize_work() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        session("w1", false, true),
+        session("w2", false, true),
+        session("w3", false, true),
+    ]));
+
+    // Vertical split attaches w1 read-only in extra_slots with size: None (no PTY resize).
+    let split = keys(&mut app, "^v");
+    assert_eq!(app.layout.kind, crate::layout::LayoutKind::DualVertical);
+    assert_eq!(app.extra_slots.len(), 1);
+    assert_eq!(app.extra_slots[0].id, "w1");
+    assert!(split.iter().any(|e| matches!(
+        e,
+        Effect::Attach {
+            id,
+            read_only: true,
+            size: None,
+            lease: None,
+            ..
+        } if id == "w1"
+    )));
+
+    // Ctrl-g o switches focus to slot 1 (w1) and moves main to extra_slots.
+    keys(&mut app, "^o");
+    assert_eq!(app.focused_slot, 1);
+    assert_eq!(app.target.as_deref(), Some("w1"));
+    assert_eq!(app.extra_slots[0].id, "m");
+
+    // Ctrl-g z zooms focused pane (hiding dock and extra_slots).
+    keys(&mut app, "^z");
+    assert_eq!(app.layout.kind, crate::layout::LayoutKind::Zoom);
+    assert!(app.extra_slots.is_empty());
+
+    // Ctrl-g f opens 2x2 Wall with 3 extra read-only slots; pressing '2' zooms tile 2.
+    keys(&mut app, "^f");
+    assert_eq!(app.layout.kind, crate::layout::LayoutKind::Wall);
+    assert_eq!(app.extra_slots.len(), 3);
+    keys(&mut app, "2");
+    assert_eq!(app.layout.kind, crate::layout::LayoutKind::Zoom);
+    assert_eq!(app.target.as_deref(), Some("w1"));
 }

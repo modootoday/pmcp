@@ -57,6 +57,11 @@ impl Exec {
     pub fn run(&mut self, effect: Effect) -> bool {
         match effect {
             Effect::Quit => return false,
+            Effect::Bell => {
+                let mut out = std::io::stdout();
+                let _ = out.write_all(b"\x07");
+                let _ = out.flush();
+            }
             Effect::Attach {
                 id,
                 serial,
@@ -140,6 +145,11 @@ impl Exec {
                     Some(m) => read_mailbox(&m),
                     None => Event::Mailbox(None),
                 },
+                Effect::QuickAnswer {
+                    id,
+                    expected_hash,
+                    bytes,
+                } => quick_answer(&host, id, &expected_hash, &bytes),
                 _ => return,
             };
             let _ = tx.send(event);
@@ -230,4 +240,40 @@ fn read_mailbox(m: &Mailbox) -> Event {
         })
         .collect();
     Event::Mailbox(Some(rows))
+}
+
+fn quick_answer(host: &PtyHost, id: String, expected_hash: &str, bytes: &[u8]) -> Event {
+    let tok = token();
+    let leased = host.call(json!({ "op": "lease", "id": id, "token": tok, "ttl_ms": 10_000 }));
+    if leased["ok"] != true {
+        return Event::Failed(failure("approval", &leased));
+    }
+    let release = || {
+        host.call(json!({ "op": "lease", "id": id, "current": tok, "release": true }));
+    };
+    let seen = host.call(json!({ "op": "observe", "id": id, "lines": 0 }));
+    let live_hash = seen["screen_hash"].as_str().unwrap_or_default();
+    let live_status = seen["status"].as_str().unwrap_or_default();
+    if seen["ok"] != true || live_status != "dialog" || live_hash != expected_hash {
+        release();
+        return Event::QuickAnswerStale { id };
+    }
+    let req = pmcp_pty::proto::AttachReq {
+        id: id.clone(),
+        cols: None,
+        rows: None,
+        read_only: false,
+        resize: Some(false),
+        lease: Some(tok.clone()),
+    };
+    let sent = pmcp_pty::client::attach_stream(&host.socket, req).and_then(|mut stream| {
+        stream.write_all(bytes).map_err(|e| e.to_string())?;
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        Ok(())
+    });
+    release();
+    match sent {
+        Ok(()) => Event::QuickAnswerDone { id },
+        Err(why) => Event::Failed(Failure::new("approval", "quick_answer_failed", why)),
+    }
 }

@@ -1,6 +1,7 @@
 // pmcp-tui as a library: the state machine, layout and widgets, kept free of the real terminal so
 // tests drive them with events and render into a test buffer.
 mod actions;
+pub mod approval;
 mod control;
 #[cfg(test)]
 mod control_tests;

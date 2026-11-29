@@ -2,6 +2,7 @@ use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event 
 use pmcp_tui::draw::draw;
 use pmcp_tui::exec::{Exec, Mailbox};
 use pmcp_tui::host::PtyHost;
+use pmcp_tui::keys::KeymapPreset;
 use pmcp_tui::state::{App, Event, Failure};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -11,11 +12,13 @@ use std::time::Duration;
 
 const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
-                [--mailbox-config <pmcp.toml> --actor-file <file>]
+                [--keymap default|tmux] [--prefix <char>] [--auto-control-main|--no-auto-control-main]
+                [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
 Shows the sessions a pmcp-pty host runs: main on the left, workers in the dock. --host keeps
 the sessions of one approved [host] (label pmcp.host). The socket defaults to pmcp-pty's own
 (PMCP_PTY_SOCKET, the runtime dir, on macOS a private TMPDIR dir). Ctrl-g c takes control, Ctrl-g r
-gives it back, Ctrl-g ? lists the keys, Ctrl-g d leaves with every session still running.
+gives it back, Ctrl-g a / Alt+a opens the approval queue, Ctrl-g ? lists the keys, Ctrl-g d leaves
+with every session still running.
 The mailbox panel runs pmcp (PMCP_BIN, else pmcp on PATH) with an observer actor.";
 
 // How often the session list is read again; the shown session itself streams.
@@ -24,6 +27,10 @@ const REFRESH: Duration = Duration::from_millis(1500);
 struct Args {
     host: PtyHost,
     mailbox: Option<Mailbox>,
+    keymap: KeymapPreset,
+    prefix: char,
+    auto_control_main: bool,
+    notify: bool,
 }
 
 fn parse() -> Result<Args, String> {
@@ -31,6 +38,13 @@ fn parse() -> Result<Args, String> {
     let mut socket = pmcp_pty::paths::default_socket();
     let (mut labels, mut main) = (BTreeMap::new(), None);
     let (mut config, mut actor) = (None, None);
+    let mut keymap = KeymapPreset::Default;
+    let mut prefix = std::env::var("PMCP_TUI_PREFIX")
+        .ok()
+        .and_then(|s| s.chars().next())
+        .unwrap_or('g');
+    let mut auto_control_main = true;
+    let mut notify = false;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value\n{USAGE}"));
         match flag.as_str() {
@@ -46,6 +60,25 @@ fn parse() -> Result<Args, String> {
                 labels.insert(k.to_string(), v.to_string());
             }
             "--main" => main = Some(value()?),
+            "--keymap" => {
+                keymap = match value()?.as_str() {
+                    "default" => KeymapPreset::Default,
+                    "tmux" => KeymapPreset::Tmux,
+                    other => return Err(format!("unknown keymap {other}\n{USAGE}")),
+                };
+            }
+            "--prefix" => {
+                let raw = value()?;
+                let mut chars = raw.chars();
+                let ch = chars
+                    .next()
+                    .filter(|_| chars.next().is_none())
+                    .ok_or(format!("--prefix needs one ASCII character\n{USAGE}"))?;
+                prefix = ch;
+            }
+            "--auto-control-main" => auto_control_main = true,
+            "--no-auto-control-main" => auto_control_main = false,
+            "--notify" => notify = true,
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
             "--actor-file" => actor = Some(PathBuf::from(value()?)),
             "-h" | "--help" => return Err(USAGE.into()),
@@ -76,6 +109,10 @@ fn parse() -> Result<Args, String> {
             main,
         },
         mailbox,
+        keymap,
+        prefix,
+        auto_control_main,
+        notify,
     })
 }
 
@@ -116,6 +153,9 @@ fn run(args: Args) -> Result<(), String> {
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
     let size = terminal.size().map_err(|e| e.to_string())?;
     let mut app = App::new(size.width, size.height);
+    app.configure_keys(args.keymap, args.prefix);
+    app.auto_control_main = args.auto_control_main;
+    app.notify_on_dialog = args.notify;
     app.mailbox_configured = args.mailbox.is_some();
     let mut exec = Exec::new(host.clone(), tx, args.mailbox.map(Arc::new));
     let result = 'outer: loop {

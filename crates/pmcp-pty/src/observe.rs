@@ -5,8 +5,15 @@ use crate::term::Term;
 use crate::transcript::clean;
 use crate::version::drift;
 use serde_json::{Value, json};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DEFAULT_LINES: usize = 20;
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
 
 pub struct Snapshot {
     pub status: &'static str,
@@ -31,6 +38,10 @@ pub fn snapshot(s: &Session, t: &mut Term) -> Snapshot {
     };
     if quiet {
         t.ever_idle = true;
+    }
+    if t.last_status != Some(status) {
+        t.last_status = Some(status);
+        t.state_since = now_ms();
     }
     Snapshot {
         status,
@@ -73,6 +84,7 @@ pub fn observe(s: &Session, instance: &str, lines: Option<usize>) -> Value {
         "pid": s.pid, "instance": instance, "alive": exit.is_none(),
         "exit_code": exit.as_ref().map(|e| e.code), "signal": exit.and_then(|e| e.signal),
         "busy": snap.matched.busy, "authenticating": snap.matched.authenticating, "idle_ms": snap.idle_ms,
+        "screen_hash": t.screen_hash(), "dialog_kind": snap.matched.dialog, "state_since": t.state_since,
         "size": { "cols": cols_n.get(), "rows": rows_n.get() }, "next": t.transcript.next(),
     })
 }

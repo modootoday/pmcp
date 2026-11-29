@@ -11,6 +11,10 @@ pub struct SessionInfo {
     pub cols: u16,
     pub rows: u16,
     pub main: bool,
+    pub screen_hash: String,
+    pub dialog_kind: Option<String>,
+    pub dialog_lines: Vec<String>,
+    pub state_since: u64,
 }
 
 // The tmux workspace's control phases; only Controlled lets keys reach the session.
@@ -31,6 +35,7 @@ pub enum Panel {
     Help,
     History,
     Mailbox,
+    ApprovalQueue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +72,8 @@ pub enum Event {
     ReleaseFailed(Failure),
     History { id: String, text: String },
     Mailbox(Option<Vec<String>>),
+    QuickAnswerDone { id: String },
+    QuickAnswerStale { id: String },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,5 +113,11 @@ pub enum Effect {
         id: String,
     },
     ReadMailbox,
+    QuickAnswer {
+        id: String,
+        expected_hash: String,
+        bytes: Vec<u8>,
+    },
+    Bell,
     Quit,
 }

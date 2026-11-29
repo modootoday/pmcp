@@ -28,6 +28,8 @@ pub struct Term {
     pub exit: Option<ExitInfo>,
     pub ever_idle: bool,
     pub version: Option<String>,
+    pub last_status: Option<&'static str>,
+    pub state_since: u64,
 }
 
 // A dim box border or prompt mark is the box itself, not a suggestion: blanking it would hide
@@ -60,6 +62,15 @@ impl Term {
 
     pub fn screen_text(&self) -> String {
         self.rows().join("\n")
+    }
+
+    pub fn screen_hash(&self) -> String {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in self.screen_text().as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        format!("{h:016x}")
     }
 
     // Dim cells are placeholders and suggestions (claude's prompt suggestion after a reply),
@@ -110,6 +121,8 @@ mod tests {
             exit: None,
             ever_idle: false,
             version: None,
+            last_status: None,
+            state_since: 0,
         };
         // The row is trimmed like every row, NBSP included, so profiles must not need it.
         assert_eq!(t.typed_text().trim_end(), "──────\n❯\n──────");
@@ -134,6 +147,8 @@ mod tests {
             exit: None,
             ever_idle: false,
             version: None,
+            last_status: None,
+            state_since: 0,
         };
         assert_eq!(t.typed_text().trim_end(), "──────\n❯\n──────");
         let set = crate::profile::ProfileSet::parse(crate::profile::BUILTIN).unwrap();
@@ -141,5 +156,33 @@ mod tests {
         let m = claude.observe_typed(&t.screen_text(), &t.typed_text());
         assert_eq!(m.input_empty, Some(true));
         assert!(!claude.composer_missing(&m));
+    }
+
+    #[test]
+    fn screen_hash_is_deterministic_and_changes_with_content() {
+        let size = |n: u16| std::num::NonZeroU16::new(n).unwrap();
+        let make = |text: &str| {
+            let mut parser =
+                vt100::Parser::new_with_callbacks(size(4), size(30), 0, TitleCb::default());
+            parser.process(text.as_bytes());
+            Term {
+                parser,
+                ring: Ring::new(64),
+                transcript: Transcript::new(),
+                last_output: Instant::now(),
+                last_output_wall: SystemTime::now(),
+                exit: None,
+                ever_idle: false,
+                version: None,
+                last_status: None,
+                state_since: 0,
+            }
+        };
+        let a1 = make("Run command?\r\n1. Yes  2. No");
+        let a2 = make("Run command?\r\n1. Yes  2. No");
+        let b = make("Run command?\r\n1. Yes  2. Cancel");
+        assert_eq!(a1.screen_hash().len(), 16);
+        assert_eq!(a1.screen_hash(), a2.screen_hash());
+        assert_ne!(a1.screen_hash(), b.screen_hash());
     }
 }

@@ -1,8 +1,9 @@
 pub use crate::events::{Effect, Event, Failure, Panel, Phase, SessionInfo};
 use crate::input;
-use crate::keys::{Keys, Outcome};
-use crate::layout::plan;
+use crate::keys::{KeymapPreset, Keys, Outcome};
+use crate::layout::{LayoutConfig, LayoutKind, plan_with};
 use crate::screen;
+use std::collections::BTreeSet;
 
 // The whole workspace as data: events in, effects out. The terminal, pmcp-pty and the pmcp CLI
 // are reached only through effects, so tests drive every transition without either.
@@ -10,6 +11,12 @@ pub(crate) struct Attached {
     pub serial: u64,
     pub id: String,
     pub writable: bool,
+}
+
+pub struct ExtraSlot {
+    pub id: String,
+    pub serial: u64,
+    pub parser: vt100::Parser,
 }
 
 pub struct App {
@@ -25,11 +32,20 @@ pub struct App {
     pub history_top: usize,
     pub mailbox: Vec<String>,
     pub mailbox_configured: bool,
-    pub(crate) keys: Keys,
+    pub layout: LayoutConfig,
+    pub focused_slot: usize,
+    pub dual_worker: Option<String>,
+    pub extra_slots: Vec<ExtraSlot>,
+    pub approval_selected: usize,
+    pub auto_control_main: bool,
+    pub notify_on_dialog: bool,
+    pub keys: Keys,
     pub(crate) attached: Option<Attached>,
     pub(crate) serial: u64,
     pub(crate) token: Option<String>,
     pub(crate) pending: Option<crate::keys::Action>,
+    pub(crate) pending_focus_control: Option<String>,
+    pub(crate) prev_dialogs: BTreeSet<String>,
     pub(crate) ticks: u32,
 }
 
@@ -48,13 +64,26 @@ impl App {
             history_top: 0,
             mailbox: Vec::new(),
             mailbox_configured: false,
+            layout: LayoutConfig::default(),
+            focused_slot: 0,
+            dual_worker: None,
+            extra_slots: Vec::new(),
+            approval_selected: 0,
+            auto_control_main: false,
+            notify_on_dialog: false,
             keys: Keys::default(),
             attached: None,
             serial: 0,
             token: None,
             pending: None,
+            pending_focus_control: None,
+            prev_dialogs: BTreeSet::new(),
             ticks: 0,
         }
+    }
+
+    pub fn configure_keys(&mut self, preset: KeymapPreset, prefix: char) {
+        self.keys = Keys::with_config(preset, prefix);
     }
 
     pub fn main(&self) -> Option<&SessionInfo> {
@@ -70,18 +99,29 @@ impl App {
         self.sessions.iter().find(|s| &s.id == id)
     }
 
-    /// The main pane's size, which a controlled session is resized to.
+    pub fn slot_rect(&self) -> Option<ratatui::layout::Rect> {
+        let p = plan_with(self.cols, self.rows, self.layout).ok()?;
+        let idx = match self.layout.kind {
+            LayoutKind::DualVertical | LayoutKind::DualHorizontal => {
+                self.focused_slot.min(p.panes.len().saturating_sub(1))
+            }
+            _ => 0,
+        };
+        p.panes.get(idx).copied().or(Some(p.main))
+    }
+
+    /// The focused pane's size, which a controlled session is resized to.
     pub fn pane(&self) -> Option<(u16, u16)> {
-        plan(self.cols, self.rows)
-            .ok()
-            .map(|p| (p.main.width, p.main.height))
+        self.slot_rect().map(|r| (r.width, r.height))
     }
 
     /// The session's cursor, shown only while this view holds control of it.
     pub fn cursor(&self) -> Option<ratatui::layout::Position> {
-        let main = plan(self.cols, self.rows).ok()?.main;
-        let shown = self.phase == Phase::Controlled && self.panel == Panel::Native;
-        screen::cursor(self.parser.as_ref()?.screen(), main).filter(|_| shown)
+        let rect = self.slot_rect()?;
+        let shown = self.phase == Phase::Controlled
+            && self.panel == Panel::Native
+            && self.layout.kind != LayoutKind::Wall;
+        screen::cursor(self.parser.as_ref()?.screen(), rect).filter(|_| shown)
     }
 
     /// The lease token while control is held or being given back.
@@ -93,9 +133,20 @@ impl App {
         match event {
             Event::Key(k) => match self.keys.feed(k) {
                 Outcome::Action(a) => self.act(a),
+                Outcome::Forward(k) if self.panel == Panel::ApprovalQueue => self.approval_key(k),
+                Outcome::Forward(k) if self.panel == Panel::Help => {
+                    if matches!(
+                        k.code,
+                        crossterm::event::KeyCode::Esc | crossterm::event::KeyCode::Char('q')
+                    ) {
+                        self.panel = Panel::Native;
+                    }
+                    Vec::new()
+                }
                 Outcome::Forward(k) if matches!(self.panel, Panel::History | Panel::Mailbox) => {
                     self.panel_key(k)
                 }
+                Outcome::Forward(k) if self.layout.kind == LayoutKind::Wall => self.wall_key(k),
                 Outcome::Forward(k) => match (&self.attached, &self.parser) {
                     (Some(a), Some(p)) if a.writable && self.phase == Phase::Controlled => {
                         let bytes = input::encode(&k, p.screen().application_cursor());
@@ -111,7 +162,12 @@ impl App {
                 Outcome::Nothing => Vec::new(),
             },
             Event::Paste(text) => match (&self.attached, &self.parser) {
-                (Some(a), Some(p)) if a.writable && self.phase == Phase::Controlled => {
+                (Some(a), Some(p))
+                    if a.writable
+                        && self.phase == Phase::Controlled
+                        && self.panel == Panel::Native
+                        && self.layout.kind != LayoutKind::Wall =>
+                {
                     let bytes = input::paste(&text, p.screen().bracketed_paste());
                     vec![Effect::Input {
                         serial: a.serial,
@@ -120,23 +176,15 @@ impl App {
                 }
                 _ => Vec::new(),
             },
-            Event::Sessions(list) => {
-                self.sessions = list;
-                if self.phase != Phase::ReadOnly {
-                    return self.renew_tick();
-                }
-                let keep = self.target_info().is_some_and(|s| s.alive);
-                let target = match keep {
-                    true => self.target.clone(),
-                    false => self.main().map(|m| m.id.clone()),
-                };
-                self.retarget(target)
-            }
+            Event::Sessions(list) => self.on_sessions(list),
             Event::Output { serial, bytes } => {
                 if self.attached.as_ref().is_some_and(|a| a.serial == serial)
                     && let Some(p) = self.parser.as_mut()
                 {
                     p.process(&bytes);
+                } else if let Some(slot) = self.extra_slots.iter_mut().find(|s| s.serial == serial)
+                {
+                    slot.parser.process(&bytes);
                 }
                 Vec::new()
             }
@@ -151,8 +199,94 @@ impl App {
             }
             Event::History { id, text } => self.show_history(id, &text),
             Event::Mailbox(lines) => self.show_mailbox(lines),
+            Event::QuickAnswerDone { .. } => {
+                self.failure = None;
+                Vec::new()
+            }
+            Event::QuickAnswerStale { id } => {
+                self.failure = Some(Failure::new(
+                    "approval",
+                    "screen_hash_changed",
+                    format!(
+                        "Screen changed on {} before quick-answer; aborted and refreshed.",
+                        crate::summary::safe(&id)
+                    ),
+                ));
+                Vec::new()
+            }
             other => self.control_event(other),
         }
+    }
+
+    fn on_sessions(&mut self, list: Vec<SessionInfo>) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        let current_dialogs: BTreeSet<String> = list
+            .iter()
+            .filter(|s| s.alive && s.status == "dialog" && !s.main)
+            .map(|s| s.id.clone())
+            .collect();
+        if self.notify_on_dialog
+            && current_dialogs
+                .iter()
+                .any(|id| !self.prev_dialogs.contains(id))
+        {
+            effects.push(Effect::Bell);
+        }
+        self.prev_dialogs = current_dialogs;
+        self.sessions = list;
+        if self.phase != Phase::ReadOnly {
+            effects.extend(self.renew_tick());
+            effects.extend(self.sync_extra_slots());
+            return effects;
+        }
+        let keep = self.target_info().is_some_and(|s| s.alive);
+        let target = match keep {
+            true => self.target.clone(),
+            false => self.main().map(|m| m.id.clone()),
+        };
+        effects.extend(self.retarget(target));
+        effects.extend(self.sync_extra_slots());
+        if self.auto_control_main
+            && self.phase == Phase::ReadOnly
+            && self.panel == Panel::Native
+            && self.layout.kind != LayoutKind::Wall
+            && self
+                .target_info()
+                .is_some_and(|s| s.main && s.alive && s.status != "busy")
+        {
+            effects.extend(self.acquire());
+        }
+        effects
+    }
+
+    pub(crate) fn wall_sessions(&self) -> Vec<&SessionInfo> {
+        let mut out = Vec::new();
+        if let Some(m) = self.main().filter(|s| s.alive) {
+            out.push(m);
+        }
+        for s in self.sessions.iter().filter(|s| s.alive && !s.main) {
+            if out.len() >= 4 {
+                break;
+            }
+            out.push(s);
+        }
+        out
+    }
+
+    fn wall_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let crossterm::event::KeyCode::Char(c @ '1'..='4') = k.code else {
+            return Vec::new();
+        };
+        let idx = (c as usize) - ('1' as usize);
+        let picked = self.wall_sessions().get(idx).map(|s| s.id.clone());
+        if let Some(id) = picked {
+            self.layout.kind = LayoutKind::Zoom;
+            self.focused_slot = 0;
+            let mut effects = self.retarget(Some(id));
+            effects.extend(self.sync_extra_slots());
+            return effects;
+        }
+        Vec::new()
     }
 
     // Shows a session read-only: a fresh attach gives a full repaint, so the parser starts at the
@@ -194,9 +328,115 @@ impl App {
         effects
     }
 
+    pub(crate) fn sync_extra_slots(&mut self) -> Vec<Effect> {
+        let mut desired: Vec<String> = Vec::new();
+        match self.layout.kind {
+            LayoutKind::Single | LayoutKind::Zoom => {}
+            LayoutKind::DualVertical | LayoutKind::DualHorizontal => {
+                let main_id = self.main().filter(|s| s.alive).map(|s| s.id.clone());
+                let worker_id = self
+                    .dual_worker
+                    .clone()
+                    .filter(|id| {
+                        self.sessions
+                            .iter()
+                            .any(|s| &s.id == id && s.alive && !s.main)
+                    })
+                    .or_else(|| {
+                        self.workers()
+                            .into_iter()
+                            .find(|w| w.alive)
+                            .map(|w| w.id.clone())
+                    });
+                self.dual_worker = worker_id.clone();
+                for candidate in [main_id, worker_id].into_iter().flatten() {
+                    if Some(&candidate) != self.target.as_ref() && !desired.contains(&candidate) {
+                        desired.push(candidate);
+                    }
+                }
+            }
+            LayoutKind::Wall => {
+                for s in self.wall_sessions() {
+                    if Some(&s.id) != self.target.as_ref() && !desired.contains(&s.id) {
+                        desired.push(s.id.clone());
+                    }
+                }
+            }
+        }
+        let mut effects = Vec::new();
+        let mut kept = Vec::new();
+        for mut slot in self.extra_slots.drain(..) {
+            let alive_info = self
+                .sessions
+                .iter()
+                .find(|s| s.id == slot.id && s.alive)
+                .cloned();
+            if desired.contains(&slot.id)
+                && let Some(info) = alive_info
+            {
+                screen::resize(&mut slot.parser, info.rows, info.cols);
+                kept.push(slot);
+            } else {
+                effects.push(Effect::Detach {
+                    serial: slot.serial,
+                });
+            }
+        }
+        for id in desired {
+            if kept.iter().any(|s| s.id == id) {
+                continue;
+            }
+            if let Some(info) = self
+                .sessions
+                .iter()
+                .find(|s| s.id == id && s.alive)
+                .cloned()
+            {
+                self.serial += 1;
+                let serial = self.serial;
+                kept.push(ExtraSlot {
+                    id: info.id.clone(),
+                    serial,
+                    parser: screen::parser(info.rows, info.cols),
+                });
+                effects.push(Effect::Attach {
+                    id: info.id,
+                    serial,
+                    read_only: true,
+                    size: None,
+                    lease: None,
+                });
+            }
+        }
+        self.extra_slots = kept;
+        effects
+    }
+
+    pub(crate) fn focus_and_control(&mut self, id: String) -> Vec<Effect> {
+        if self.phase == Phase::ReadOnly {
+            let mut effects = self.retarget(Some(id));
+            effects.extend(self.sync_extra_slots());
+            effects.extend(self.acquire());
+            return effects;
+        }
+        if matches!(self.phase, Phase::Controlled | Phase::Connecting) {
+            self.pending_focus_control = Some(id);
+            return self.begin_release(None);
+        }
+        self.fail(
+            "control",
+            "control_in_progress",
+            "Wait for the control change to finish.",
+        )
+    }
+
     // A dropped stream while read-only is attached again on the next list; while controlling,
     // the lease is still held and is given back.
     fn closed(&mut self, serial: u64) -> Vec<Effect> {
+        if let Some(pos) = self.extra_slots.iter().position(|s| s.serial == serial) {
+            self.extra_slots.remove(pos);
+            return Vec::new();
+        }
         if !self.attached.as_ref().is_some_and(|a| a.serial == serial) {
             return Vec::new();
         }
@@ -210,7 +450,7 @@ impl App {
         }
     }
 
-    fn resized(&mut self) -> Vec<Effect> {
+    pub(crate) fn resized(&mut self) -> Vec<Effect> {
         let (Some((cols, rows)), Some(id)) = (self.pane(), self.target.clone()) else {
             return Vec::new();
         };

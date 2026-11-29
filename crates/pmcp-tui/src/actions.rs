@@ -1,21 +1,30 @@
+use crate::approval::pending_dialogs;
 use crate::events::{Effect, Failure, Panel, Phase};
-use crate::keys::Action;
+use crate::keys::{Action, ResizeDir};
+use crate::layout::{LayoutKind, MAX_DOCK_COLS, MAX_SPLIT_PCT, MIN_DOCK_COLS, MIN_SPLIT_PCT};
 use crate::state::App;
 
 // Leaving the controlled session (another target, a panel, detach) gives control back first, as
 // the tmux workspace did; the action then runs once the release is confirmed.
 impl App {
     pub(crate) fn act(&mut self, action: Action) -> Vec<Effect> {
-        if self.panel == Panel::Help {
+        if self.panel == Panel::Help && action != Action::Help {
             self.panel = Panel::Native;
         }
         match action {
             Action::Help => {
-                self.panel = Panel::Help;
+                self.panel = match self.panel {
+                    Panel::Help => Panel::Native,
+                    _ => Panel::Help,
+                };
                 Vec::new()
             }
             Action::Dismiss => {
                 self.failure = None;
+                Vec::new()
+            }
+            Action::ToggleLock => {
+                self.keys.locked = !self.keys.locked;
                 Vec::new()
             }
             Action::Management => {
@@ -25,6 +34,31 @@ impl App {
                 };
                 Vec::new()
             }
+            Action::ApprovalQueue => {
+                self.panel = match self.panel {
+                    Panel::ApprovalQueue => Panel::Native,
+                    _ => {
+                        self.approval_selected = 0;
+                        Panel::ApprovalQueue
+                    }
+                };
+                Vec::new()
+            }
+            Action::SplitVertical => self.toggle_layout(LayoutKind::DualVertical),
+            Action::SplitHorizontal => self.toggle_layout(LayoutKind::DualHorizontal),
+            Action::ToggleZoom => self.toggle_layout(LayoutKind::Zoom),
+            Action::ToggleWall => match self.phase {
+                Phase::Controlled | Phase::Connecting => {
+                    self.begin_release(Some(Action::ToggleWall))
+                }
+                Phase::Acquiring | Phase::Releasing => self.fail(
+                    "key",
+                    "control_in_progress",
+                    "Wait for the control change to finish.",
+                ),
+                _ => self.toggle_layout(LayoutKind::Wall),
+            },
+            Action::Resize(dir) => self.resize_layout(dir),
             Action::Control => self.acquire(),
             Action::Release => self.begin_release(None),
             Action::WorkerMenu => self.fail("worker-menu", "unsupported_view_operation", NO_GROUPS),
@@ -43,12 +77,94 @@ impl App {
         }
     }
 
+    fn toggle_layout(&mut self, kind: LayoutKind) -> Vec<Effect> {
+        self.panel = Panel::Native;
+        if self.layout.kind == kind {
+            self.layout.kind = LayoutKind::Single;
+            self.focused_slot = 0;
+        } else {
+            self.layout.kind = kind;
+            if matches!(kind, LayoutKind::DualVertical | LayoutKind::DualHorizontal) {
+                let on_worker = self.target_info().is_some_and(|s| !s.main);
+                if on_worker {
+                    self.dual_worker = self.target.clone();
+                    self.focused_slot = 1;
+                } else {
+                    self.focused_slot = 0;
+                }
+            } else {
+                self.focused_slot = 0;
+            }
+        }
+        let mut effects = self.sync_extra_slots();
+        effects.extend(self.resized());
+        effects
+    }
+
+    fn resize_layout(&mut self, dir: ResizeDir) -> Vec<Effect> {
+        match self.layout.kind {
+            LayoutKind::DualVertical => {
+                let delta: i16 = match dir {
+                    ResizeDir::Left => -5,
+                    ResizeDir::Right => 5,
+                    _ => 0,
+                };
+                if delta != 0 {
+                    self.layout.split_pct = (self.layout.split_pct as i16 + delta)
+                        .clamp(MIN_SPLIT_PCT as i16, MAX_SPLIT_PCT as i16)
+                        as u16;
+                }
+            }
+            LayoutKind::DualHorizontal => {
+                let delta: i16 = match dir {
+                    ResizeDir::Up => -5,
+                    ResizeDir::Down => 5,
+                    _ => 0,
+                };
+                if delta != 0 {
+                    self.layout.split_pct = (self.layout.split_pct as i16 + delta)
+                        .clamp(MIN_SPLIT_PCT as i16, MAX_SPLIT_PCT as i16)
+                        as u16;
+                }
+            }
+            _ => {
+                let cur = self
+                    .layout
+                    .dock_cols
+                    .unwrap_or((self.cols / 4).clamp(28, 40));
+                let delta: i16 = match dir {
+                    ResizeDir::Left => 2,
+                    ResizeDir::Right => -2,
+                    _ => 0,
+                };
+                if delta != 0 {
+                    self.layout.dock_cols = Some(
+                        (cur as i16 + delta).clamp(MIN_DOCK_COLS as i16, MAX_DOCK_COLS as i16)
+                            as u16,
+                    );
+                }
+            }
+        }
+        self.resized()
+    }
+
     pub(crate) fn run(&mut self, action: Action) -> Vec<Effect> {
         match action {
             Action::Main => {
                 self.panel = Panel::Native;
+                self.focused_slot = 0;
                 let main = self.main().map(|m| m.id.clone());
-                self.retarget(main)
+                let mut effects = self.retarget(main);
+                effects.extend(self.sync_extra_slots());
+                if self.auto_control_main
+                    && self.phase == Phase::ReadOnly
+                    && self
+                        .target_info()
+                        .is_some_and(|s| s.main && s.alive && s.status != "busy")
+                {
+                    effects.extend(self.acquire());
+                }
+                effects
             }
             Action::Observe(index) => {
                 self.panel = Panel::Native;
@@ -62,10 +178,78 @@ impl App {
                     None => workers.get(next),
                 };
                 match pick.map(|w| w.id.clone()) {
-                    Some(id) => self.retarget(Some(id)),
+                    Some(id) => {
+                        if matches!(
+                            self.layout.kind,
+                            LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                        ) {
+                            self.dual_worker = Some(id.clone());
+                            self.focused_slot = 1;
+                        }
+                        let mut effects = self.retarget(Some(id));
+                        effects.extend(self.sync_extra_slots());
+                        effects
+                    }
                     None => self.fail("observe", "worker_unavailable", "No worker at that number."),
                 }
             }
+            Action::JumpDialog => {
+                self.panel = Panel::Native;
+                let dialogs = pending_dialogs(self);
+                if dialogs.is_empty() {
+                    return self.fail(
+                        "dialog",
+                        "no_pending_dialog",
+                        "No session has a pending dialog.",
+                    );
+                }
+                let current = dialogs
+                    .iter()
+                    .position(|s| Some(&s.id) == self.target.as_ref());
+                let next = current.map_or(0, |i| (i + 1) % dialogs.len());
+                let id = dialogs[next].id.clone();
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    if dialogs[next].main {
+                        self.focused_slot = 0;
+                    } else {
+                        self.dual_worker = Some(id.clone());
+                        self.focused_slot = 1;
+                    }
+                }
+                let mut effects = self.retarget(Some(id));
+                effects.extend(self.sync_extra_slots());
+                effects
+            }
+            Action::FocusNextPane => {
+                if !matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    return Vec::new();
+                }
+                let next_slot = if self.focused_slot == 0 { 1 } else { 0 };
+                let next_id = if next_slot == 0 {
+                    self.main().map(|m| m.id.clone())
+                } else {
+                    self.dual_worker.clone().or_else(|| {
+                        self.workers()
+                            .into_iter()
+                            .find(|w| w.alive)
+                            .map(|w| w.id.clone())
+                    })
+                };
+                let Some(id) = next_id else {
+                    return Vec::new();
+                };
+                self.focused_slot = next_slot;
+                let mut effects = self.retarget(Some(id));
+                effects.extend(self.sync_extra_slots());
+                effects
+            }
+            Action::ToggleWall => self.toggle_layout(LayoutKind::Wall),
             Action::History => match self.target.clone() {
                 Some(id) => vec![Effect::ReadHistory { id }],
                 None => self.fail("history", "target_unavailable", "No session is shown."),
