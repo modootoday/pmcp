@@ -245,6 +245,14 @@ pub fn status_line(app: &App) -> String {
     if app.keys.locked {
         parts.push("LOCK".to_string());
     }
+    if app.panel == Panel::CopyMode {
+        parts.push("COPY".to_string());
+    }
+    parts.push(if app.mouse_enabled {
+        "mouse:ON".to_string()
+    } else {
+        "mouse:OFF".to_string()
+    });
     match &app.failure {
         Some(f) => parts.push(format!("ERROR {}", safe(&f.code))),
         None if app.phase == Phase::ReadOnly => {

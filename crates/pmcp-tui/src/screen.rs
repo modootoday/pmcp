@@ -73,9 +73,59 @@ fn nonzero(n: u16) -> std::num::NonZeroU16 {
     std::num::NonZeroU16::new(n).unwrap_or(std::num::NonZeroU16::MIN)
 }
 
-/// A parser for a session of this size, without scrollback: history is read from pmcp-pty.
+pub const SCROLLBACK_LINES: usize = 5000;
+
+/// A parser for a session of this size with 5000 lines of in-pane scrollback for Copy Mode.
 pub fn parser(rows: u16, cols: u16) -> vt100::Parser {
-    vt100::Parser::new(nonzero(rows), nonzero(cols), 0)
+    vt100::Parser::new(nonzero(rows), nonzero(cols), SCROLLBACK_LINES)
+}
+
+/// Extracts scrollback plus live rows from oldest to newest for in-pane Copy Mode.
+pub fn extract_lines(p: &mut vt100::Parser) -> Vec<String> {
+    let (rows, cols) = p.screen().size();
+    let rows_n = rows.get() as usize;
+    let cols_n = cols.get();
+    p.screen_mut().set_scrollback(usize::MAX);
+    let max_sb = p.screen().scrollback();
+    let mut lines = Vec::with_capacity(max_sb + rows_n);
+    if max_sb > 0 {
+        for offset in (1..=max_sb).rev() {
+            p.screen_mut().set_scrollback(offset);
+            let mut row_str = String::new();
+            for c in 0..cols_n {
+                if let Some(cell) = p.screen().cell(0, c)
+                    && !cell.is_wide_continuation()
+                {
+                    if cell.has_contents() {
+                        row_str.push_str(cell.contents());
+                    } else {
+                        row_str.push(' ');
+                    }
+                }
+            }
+            lines.push(row_str.trim_end().to_string());
+        }
+    }
+    p.screen_mut().set_scrollback(0);
+    for r in 0..rows.get() {
+        let mut row_str = String::new();
+        for c in 0..cols_n {
+            if let Some(cell) = p.screen().cell(r, c)
+                && !cell.is_wide_continuation()
+            {
+                if cell.has_contents() {
+                    row_str.push_str(cell.contents());
+                } else {
+                    row_str.push(' ');
+                }
+            }
+        }
+        lines.push(row_str.trim_end().to_string());
+    }
+    while lines.len() > 1 && lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
 }
 
 pub fn resize(p: &mut vt100::Parser, rows: u16, cols: u16) {

@@ -81,6 +81,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
     } else if app.panel == Panel::Help {
         let help: Vec<String> = HELP_LINES.iter().map(|s| (*s).to_string()).collect();
         frame.render_widget(lines(help, overlay_rect), overlay_rect);
+    } else if app.panel == Panel::CopyMode
+        && let Some(cm) = &app.copy_mode
+    {
+        let name = app
+            .target_info()
+            .map(|s| s.name.as_str())
+            .unwrap_or("session");
+        let styled = cm.render_lines(name, overlay_rect.height as usize);
+        frame.render_widget(Paragraph::new(styled), overlay_rect);
     } else if app.panel == Panel::History {
         let page = app.history.iter().skip(app.history_top).cloned().collect();
         frame.render_widget(lines(page, overlay_rect), overlay_rect);

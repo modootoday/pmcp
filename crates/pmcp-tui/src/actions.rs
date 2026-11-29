@@ -65,6 +65,19 @@ impl App {
             },
             Action::Resize(dir) => self.resize_layout(dir),
             Action::FitWidth => self.fit_current_width(),
+            Action::CopyMode => {
+                if self.panel == Panel::CopyMode {
+                    self.copy_mode = None;
+                    self.panel = Panel::Native;
+                } else {
+                    self.enter_copy_mode();
+                }
+                Vec::new()
+            }
+            Action::ToggleMouse => {
+                self.mouse_enabled = !self.mouse_enabled;
+                vec![Effect::SetMouse(self.mouse_enabled)]
+            }
             Action::Control => self.acquire(),
             Action::Release => self.begin_release(None),
             Action::WorkerMenu => self.fail("worker-menu", "unsupported_view_operation", NO_GROUPS),

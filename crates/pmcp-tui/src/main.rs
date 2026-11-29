@@ -1,4 +1,7 @@
-use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event as Term};
+use crossterm::event::{
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event as Term,
+};
 use pmcp_tui::draw::draw;
 use pmcp_tui::exec::{Exec, Mailbox};
 use pmcp_tui::host::PtyHost;
@@ -6,6 +9,7 @@ use pmcp_tui::keys::KeymapPreset;
 use pmcp_tui::state::{App, Event, Failure};
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
@@ -13,12 +17,12 @@ use std::time::{Duration, Instant};
 const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
                 [--keymap default|tmux] [--prefix <char>] [--auto-control-main|--no-auto-control-main]
-                [--fit-width] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
+                [--fit-width] [--mouse|--no-mouse] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
 Shows the sessions a pmcp-pty host runs: main on the left, workers in the dock. --host keeps
 the sessions of one approved [host] (label pmcp.host). The socket defaults to pmcp-pty's own
 (PMCP_PTY_SOCKET, the runtime dir, on macOS a private TMPDIR dir). Ctrl-g c takes control, Ctrl-g r
-gives it back, Ctrl-g R fits session width to the pane, Ctrl-g a / Alt+a opens the approval queue,
-Ctrl-g ? lists the keys, Ctrl-g d leaves with every session still running.
+gives it back, Ctrl-g [ enters copy/search mode, Ctrl-g R fits session width, Ctrl-g M toggles mouse,
+Ctrl-g a / Alt+a opens the approval queue, Ctrl-g ? lists the keys, Ctrl-g d leaves with every session running.
 The mailbox panel runs pmcp (PMCP_BIN, else pmcp on PATH) with an observer actor.";
 
 // How often the session list is read again; the shown session itself streams.
@@ -34,6 +38,7 @@ struct Args {
     prefix: char,
     auto_control_main: bool,
     fit_width: bool,
+    mouse: bool,
     notify: bool,
 }
 
@@ -49,6 +54,7 @@ fn parse() -> Result<Args, String> {
         .unwrap_or('g');
     let mut auto_control_main = true;
     let mut fit_width = false;
+    let mut mouse = true;
     let mut notify = false;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value\n{USAGE}"));
@@ -84,6 +90,8 @@ fn parse() -> Result<Args, String> {
             "--auto-control-main" => auto_control_main = true,
             "--no-auto-control-main" => auto_control_main = false,
             "--fit-width" => fit_width = true,
+            "--mouse" => mouse = true,
+            "--no-mouse" => mouse = false,
             "--notify" => notify = true,
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
             "--actor-file" => actor = Some(PathBuf::from(value()?)),
@@ -119,6 +127,7 @@ fn parse() -> Result<Args, String> {
         prefix,
         auto_control_main,
         fit_width,
+        mouse,
         notify,
     })
 }
@@ -129,6 +138,7 @@ fn spawn_inputs(tx: mpsc::Sender<Event>, host: Arc<PtyHost>) {
         while let Ok(e) = event::read() {
             let sent = match e {
                 Term::Key(k) => keys.send(Event::Key(k)),
+                Term::Mouse(m) => keys.send(Event::Mouse(m)),
                 Term::Paste(text) => keys.send(Event::Paste(text)),
                 Term::Resize(cols, rows) => keys.send(Event::Resize { cols, rows }),
                 _ => Ok(()),
@@ -158,22 +168,34 @@ fn run(args: Args) -> Result<(), String> {
     spawn_inputs(tx.clone(), host.clone());
     let mut terminal = ratatui::init();
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
+    if args.mouse {
+        let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+    }
     let size = terminal.size().map_err(|e| e.to_string())?;
     let mut app = App::new(size.width, size.height);
     app.configure_keys(args.keymap, args.prefix);
     app.auto_control_main = args.auto_control_main;
     app.fit_width = args.fit_width;
+    app.mouse_enabled = args.mouse;
     app.notify_on_dialog = args.notify;
     app.mailbox_configured = args.mailbox.is_some();
     let mut exec = Exec::new(host.clone(), tx, args.mailbox.map(Arc::new));
     let mut carry: Option<Event> = None;
     let result = 'outer: loop {
-        if let Some(pos) = app.cursor() {
-            let _ = terminal.draw(|f| {
+        // DEC Mode 2026 synchronized output brackets each frame to eliminate terminal tearing.
+        let mut out = std::io::stdout();
+        let _ = out.write_all(b"\x1b[?2026h");
+        let draw_res = if let Some(pos) = app.cursor() {
+            terminal.draw(|f| {
                 draw(f, &app);
                 f.set_cursor_position(pos);
-            });
-        } else if let Err(e) = terminal.draw(|f| draw(f, &app)) {
+            })
+        } else {
+            terminal.draw(|f| draw(f, &app))
+        };
+        let _ = out.write_all(b"\x1b[?2026l");
+        let _ = out.flush();
+        if let Err(e) = draw_res {
             break Err(e.to_string());
         }
         let first = match carry.take() {
@@ -219,7 +241,11 @@ fn run(args: Args) -> Result<(), String> {
     if let (Some(token), Some(id)) = (app.held_token(), app.target.clone()) {
         host.call(json!({ "op": "lease", "id": id, "current": token, "release": true }));
     }
-    let _ = crossterm::execute!(std::io::stdout(), DisableBracketedPaste);
+    let _ = crossterm::execute!(
+        std::io::stdout(),
+        DisableMouseCapture,
+        DisableBracketedPaste
+    );
     ratatui::restore();
     result
 }

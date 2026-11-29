@@ -5,6 +5,7 @@ pub mod approval;
 mod control;
 #[cfg(test)]
 mod control_tests;
+pub mod copy_mode;
 pub mod draw;
 pub mod events;
 pub mod exec;

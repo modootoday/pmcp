@@ -1,4 +1,4 @@
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyEvent, MouseEvent};
 
 // What flows into the state machine and what it asks for in return.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +36,7 @@ pub enum Panel {
     History,
     Mailbox,
     ApprovalQueue,
+    CopyMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,7 @@ impl Failure {
 
 pub enum Event {
     Key(KeyEvent),
+    Mouse(MouseEvent),
     Paste(String),
     Sessions(Vec<SessionInfo>),
     Output { serial: u64, bytes: Vec<u8> },
@@ -118,6 +120,8 @@ pub enum Effect {
         expected_hash: String,
         bytes: Vec<u8>,
     },
+    CopyClipboard(String),
+    SetMouse(bool),
     Bell,
     Quit,
 }

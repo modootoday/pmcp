@@ -1,3 +1,4 @@
+use crate::copy_mode::{CopyMode, CopyOutcome};
 pub use crate::events::{Effect, Event, Failure, Panel, Phase, SessionInfo};
 use crate::input;
 use crate::keys::{KeymapPreset, Keys, Outcome};
@@ -42,7 +43,9 @@ pub struct App {
     pub last_worker: Option<String>,
     pub auto_control_main: bool,
     pub fit_width: bool,
+    pub mouse_enabled: bool,
     pub notify_on_dialog: bool,
+    pub copy_mode: Option<CopyMode>,
     pub keys: Keys,
     pub(crate) attached: Option<Attached>,
     pub(crate) serial: u64,
@@ -79,7 +82,9 @@ impl App {
             last_worker: None,
             auto_control_main: false,
             fit_width: false,
+            mouse_enabled: true,
             notify_on_dialog: false,
+            copy_mode: None,
             keys: Keys::default(),
             attached: None,
             serial: 0,
@@ -201,6 +206,7 @@ impl App {
                     }
                     Vec::new()
                 }
+                Outcome::Forward(k) if self.panel == Panel::CopyMode => self.copy_mode_key(k),
                 Outcome::Forward(k) if matches!(self.panel, Panel::History | Panel::Mailbox) => {
                     self.panel_key(k)
                 }
@@ -225,6 +231,7 @@ impl App {
                 },
                 Outcome::Nothing => Vec::new(),
             },
+            Event::Mouse(m) => self.on_mouse(m),
             Event::Paste(text) => match (&self.attached, &self.parser) {
                 (Some(a), Some(p))
                     if a.writable
@@ -554,6 +561,142 @@ impl App {
             screen::resize(p, rows, cols);
         }
         vec![Effect::ResizePty { id, cols, rows }]
+    }
+
+    pub(crate) fn enter_copy_mode(&mut self) {
+        let view_h = self.pane().map_or(24, |(_, r)| r as usize);
+        let Some(p) = self.parser.as_mut() else {
+            return;
+        };
+        let lines = screen::extract_lines(p);
+        self.copy_mode = Some(CopyMode::enter(lines, view_h));
+        self.panel = Panel::CopyMode;
+    }
+
+    fn copy_mode_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        let view_h = self.pane().map_or(24, |(_, r)| r as usize);
+        let Some(cm) = self.copy_mode.as_mut() else {
+            self.panel = Panel::Native;
+            return Vec::new();
+        };
+        match cm.handle_key(k, view_h) {
+            CopyOutcome::Stay => Vec::new(),
+            CopyOutcome::Exit => {
+                self.copy_mode = None;
+                self.panel = Panel::Native;
+                Vec::new()
+            }
+            CopyOutcome::Copy(text) => vec![Effect::CopyClipboard(text)],
+        }
+    }
+
+    fn on_mouse(&mut self, m: crossterm::event::MouseEvent) -> Vec<Effect> {
+        use crossterm::event::{MouseButton, MouseEventKind};
+        let view_h = self.pane().map_or(24, |(_, r)| r as usize);
+        match m.kind {
+            MouseEventKind::ScrollUp => {
+                if self.panel == Panel::CopyMode
+                    && let Some(cm) = self.copy_mode.as_mut()
+                {
+                    cm.scroll_up(3, view_h);
+                } else if self.panel == Panel::Native && self.layout.kind != LayoutKind::Wall {
+                    self.enter_copy_mode();
+                    if let Some(cm) = self.copy_mode.as_mut() {
+                        cm.scroll_up(3, view_h);
+                    }
+                } else if self.panel == Panel::History {
+                    self.history_top = self.history_top.saturating_sub(3);
+                }
+                Vec::new()
+            }
+            MouseEventKind::ScrollDown => {
+                if self.panel == Panel::CopyMode
+                    && let Some(cm) = self.copy_mode.as_mut()
+                {
+                    if cm.scroll_down(3, view_h) {
+                        self.copy_mode = None;
+                        self.panel = Panel::Native;
+                    }
+                } else if self.panel == Panel::History {
+                    self.history_top = self
+                        .history_top
+                        .saturating_add(3)
+                        .min(self.history.len().saturating_sub(1));
+                }
+                Vec::new()
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                let Ok(p) = plan_with(self.cols, self.rows, self.layout) else {
+                    return Vec::new();
+                };
+                let (x, y) = (m.column, m.row);
+                if let Some(dock) = p.dock
+                    && x >= dock.x
+                    && x < dock.x + dock.width
+                    && y > dock.y
+                    && y < dock.y + dock.height
+                {
+                    let row_idx = (y - dock.y - 1) as usize + self.dock_scroll;
+                    if let Some(id) = self.workers().get(row_idx).map(|w| w.id.clone()) {
+                        let pick = crate::keys::Action::Observe(Some(row_idx + 1));
+                        if self.workers().get(row_idx).is_some_and(|w| w.id == id) {
+                            return self.act(pick);
+                        }
+                    }
+                    return Vec::new();
+                }
+                if self.panel == Panel::CopyMode
+                    && let Some(rect) = p.panes.first()
+                    && x >= rect.x
+                    && x < rect.x + rect.width
+                    && y >= rect.y
+                    && y < rect.y + rect.height
+                    && let Some(cm) = self.copy_mode.as_mut()
+                {
+                    cm.click_row((y - rect.y) as usize, (x - rect.x) as usize);
+                    return Vec::new();
+                }
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) && p.panes.len() >= 2
+                {
+                    for (idx, rect) in p.panes.iter().take(2).enumerate() {
+                        if x >= rect.x
+                            && x < rect.x + rect.width
+                            && y >= rect.y
+                            && y < rect.y + rect.height
+                            && idx != self.focused_slot
+                        {
+                            return self.act(crate::keys::Action::FocusNextPane);
+                        }
+                    }
+                }
+                Vec::new()
+            }
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if self.panel == Panel::CopyMode
+                    && let Ok(p) = plan_with(self.cols, self.rows, self.layout)
+                    && let Some(rect) = p.panes.first()
+                    && let Some(cm) = self.copy_mode.as_mut()
+                {
+                    let rel_y = m.row.saturating_sub(rect.y) as usize;
+                    let rel_x = m.column.saturating_sub(rect.x) as usize;
+                    cm.drag_to(rel_y, rel_x);
+                }
+                Vec::new()
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                if self.panel == Panel::CopyMode
+                    && let Some(cm) = self.copy_mode.as_mut()
+                    && let Some(text) = cm.finish_drag_copy()
+                {
+                    return vec![Effect::CopyClipboard(text)];
+                }
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
     }
 }
 

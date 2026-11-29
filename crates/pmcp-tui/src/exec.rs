@@ -67,6 +67,20 @@ impl Exec {
                 let _ = out.write_all(b"\x07");
                 let _ = out.flush();
             }
+            Effect::CopyClipboard(text) => {
+                let seq = crate::copy_mode::osc52_sequence(&text);
+                let mut out = std::io::stdout();
+                let _ = out.write_all(seq.as_bytes());
+                let _ = out.flush();
+            }
+            Effect::SetMouse(on) => {
+                let mut out = std::io::stdout();
+                if on {
+                    let _ = crossterm::execute!(out, crossterm::event::EnableMouseCapture);
+                } else {
+                    let _ = crossterm::execute!(out, crossterm::event::DisableMouseCapture);
+                }
+            }
             Effect::Attach {
                 id,
                 serial,
