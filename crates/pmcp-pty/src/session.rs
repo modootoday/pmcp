@@ -6,6 +6,7 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::num::NonZeroU16;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,6 +24,8 @@ pub struct Session {
     term: Mutex<Term>,
     changed: Condvar,
     attachers: Mutex<Option<Vec<Sender<Vec<u8>>>>>,
+    pub pending_wake: Mutex<Option<String>>,
+    pub wake_watcher: AtomicBool,
 }
 
 pub struct SpawnSpec {
@@ -112,6 +115,8 @@ impl Session {
             }),
             changed: Condvar::new(),
             attachers: Mutex::new(Some(Vec::new())),
+            pending_wake: Mutex::new(None),
+            wake_watcher: AtomicBool::new(false),
         });
         let s = session.clone();
         std::thread::spawn(move || s.pump_output(reader));
@@ -166,6 +171,10 @@ impl Session {
 
     pub fn term(&self) -> MutexGuard<'_, Term> {
         self.term.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn notify_changed(&self) {
+        self.changed.notify_all();
     }
 
     // Settling needs time to pass without output, so readers commit settled rows on demand.

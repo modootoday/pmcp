@@ -57,7 +57,7 @@ export function pathPmcp(path: string | undefined): string | null {
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 // How a session should invoke pmcp for this project: plain pmcp when PATH already runs the
-// projecting CLI, else that CLI through node (live, 2026-10-20: PATH pmcp 0.16.1 had no mailbox).
+// projecting CLI, else receiver-local ./node_modules/.bin/pmcp when present, else node <cli>.
 export function pmcpCommand(
   root: string,
   stateDir: string,
@@ -71,5 +71,9 @@ export function pmcpCommand(
   } catch {
     return "pmcp";
   }
-  return pathPmcp(path) === real ? "pmcp" : `node ${quote(real)}`;
+  if (pathPmcp(path) === real) return "pmcp";
+  if (existsSync(join(root, "node_modules/.bin/pmcp"))) {
+    return "./node_modules/.bin/pmcp";
+  }
+  return `node ${quote(real)}`;
 }

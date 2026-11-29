@@ -36,11 +36,31 @@ pub fn detect(argv0: &str, cwd: Option<&str>) -> Option<String> {
         .map(String::from)
 }
 
-/// A warning when the detected version is not the one the profile was read from.
+fn minor_key(version: &str) -> Option<(String, u64, u64)> {
+    let mut parts = version.split_whitespace();
+    let first = parts.next()?;
+    let (prefix, ver) = match parts.next() {
+        Some(second) => (first.to_string(), second),
+        None => (String::new(), first),
+    };
+    let clean = ver.strip_prefix('v').unwrap_or(ver);
+    let mut nums = clean.split('.');
+    let major: u64 = nums.next()?.parse().ok()?;
+    let minor: u64 = nums.next()?.parse().ok()?;
+    let patch = nums.next()?;
+    if patch == "x" || patch.parse::<u64>().is_ok() {
+        Some((prefix, major, minor))
+    } else {
+        None
+    }
+}
+
+/// A warning when the detected version drifts beyond the profile's major.minor range.
 pub fn drift(profile_version: Option<&str>, detected: Option<&str>) -> Option<String> {
     let want = profile_version?;
     match detected {
         Some(got) if got == want => None,
+        Some(got) if minor_key(want).is_some() && minor_key(want) == minor_key(got) => None,
         Some(got) => Some(format!("profile read from {want}, running {got}")),
         None => Some(format!("profile read from {want}, running version unknown")),
     }
@@ -59,6 +79,9 @@ mod tests {
             "profile read from x 1, running x 2"
         );
         assert!(drift(Some("x 1"), None).unwrap().contains("unknown"));
+        assert_eq!(drift(Some("agy 1.5.18"), Some("agy 1.5.20")), None);
+        assert_eq!(drift(Some("agy 1.5.x"), Some("agy 1.5.20")), None);
+        assert!(drift(Some("agy 1.5.18"), Some("agy 1.6.0")).is_some());
     }
 
     #[test]

@@ -66,6 +66,15 @@ function resultOf(record: SessionRecord, reply: Reply): WakeResult {
       receipt: reply,
     };
   }
+  if (outcome === "deferred") {
+    const why = String(reply["code"] ?? "busy");
+    return {
+      ...base,
+      outcome: "woken",
+      detail: `wake deferred until idle (was ${why}) via ${channel}${fallback}`,
+      receipt: reply,
+    };
+  }
   return {
     ...base,
     outcome: "woken",
@@ -85,6 +94,8 @@ export async function ptyTurn(
     id: ref.session,
     text,
     timeout_ms: TURN_MS,
+    fire_and_forget: true,
+    defer_on_busy: true,
     expect: { instance: ref.instance },
     target: { session: record.session },
   });

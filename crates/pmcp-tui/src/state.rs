@@ -37,6 +37,9 @@ pub struct App {
     pub dual_worker: Option<String>,
     pub extra_slots: Vec<ExtraSlot>,
     pub approval_selected: usize,
+    pub dock_scroll: usize,
+    pub dock_active_only: bool,
+    pub last_worker: Option<String>,
     pub auto_control_main: bool,
     pub notify_on_dialog: bool,
     pub keys: Keys,
@@ -69,6 +72,9 @@ impl App {
             dual_worker: None,
             extra_slots: Vec::new(),
             approval_selected: 0,
+            dock_scroll: 0,
+            dock_active_only: false,
+            last_worker: None,
             auto_control_main: false,
             notify_on_dialog: false,
             keys: Keys::default(),
@@ -91,7 +97,32 @@ impl App {
     }
 
     pub fn workers(&self) -> Vec<&SessionInfo> {
-        self.sessions.iter().filter(|s| !s.main).collect()
+        let priority = |s: &SessionInfo| -> u8 {
+            if !s.alive {
+                3
+            } else if s.status == "dialog" {
+                0
+            } else if matches!(s.status.as_str(), "busy" | "starting" | "working") {
+                1
+            } else {
+                2
+            }
+        };
+        let mut list: Vec<&SessionInfo> = self
+            .sessions
+            .iter()
+            .filter(|s| !s.main)
+            .filter(|s| {
+                !self.dock_active_only
+                    || (s.alive
+                        && matches!(
+                            s.status.as_str(),
+                            "dialog" | "busy" | "starting" | "working"
+                        ))
+            })
+            .collect();
+        list.sort_by_key(|s| priority(s));
+        list
     }
 
     pub fn target_info(&self) -> Option<&SessionInfo> {
@@ -306,6 +337,11 @@ impl App {
         }
         if let Some(a) = self.attached.take() {
             effects.push(Effect::Detach { serial: a.serial });
+        }
+        if let Some(prev) = self.target_info().filter(|s| !s.main).map(|s| s.id.clone())
+            && Some(&prev) != target.as_ref()
+        {
+            self.last_worker = Some(prev);
         }
         self.target = target;
         self.parser = None;

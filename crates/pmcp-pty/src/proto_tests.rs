@@ -50,6 +50,8 @@ fn requests_round_trip_for_library_callers() {
         }),
         target: None,
         wait_idle_ms: None,
+        fire_and_forget: false,
+        defer_on_busy: false,
     });
     let line = serde_json::to_string(&turn).unwrap();
     assert!(line.starts_with(r#"{"op":"turn","id":"s2""#), "{line}");

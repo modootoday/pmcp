@@ -314,3 +314,38 @@ fn dual_pane_zoom_wall_and_focus_only_resize_work() {
     assert_eq!(app.layout.kind, crate::layout::LayoutKind::Zoom);
     assert_eq!(app.target.as_deref(), Some("w1"));
 }
+
+#[test]
+fn dock_priority_sort_busy_counter_alt_step_and_last_worker_toggle() {
+    let mut app = App::new(160, 48);
+    let idle = session("w1", false, true);
+    let mut working = session("w2", false, true);
+    working.status = "working".into();
+    let mut dialog = session("w3", false, true);
+    dialog.status = "dialog".into();
+
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        idle,
+        working,
+        dialog,
+    ]));
+
+    // Priority order: dialog (w3) -> busy/working (w2) -> idle (w1).
+    let order: Vec<&str> = app.workers().iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(order, vec!["w3", "w2", "w1"]);
+
+    // Coordination bar BUSY counter matches Dock [BUSY] (including working/starting).
+    let rendered = screen(&app, 160, 48);
+    assert!(rendered.contains("DIALOG: 1 | BUSY: 1"), "{rendered}");
+
+    // Alt+Down steps through Dock workers; Ctrl-g ; toggles back to last worker.
+    app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)));
+    assert_eq!(app.target.as_deref(), Some("w3"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)));
+    assert_eq!(app.target.as_deref(), Some("w2"));
+    keys(&mut app, "^;");
+    assert_eq!(app.target.as_deref(), Some("w3"));
+    keys(&mut app, "^;");
+    assert_eq!(app.target.as_deref(), Some("w2"));
+}

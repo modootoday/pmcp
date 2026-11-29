@@ -59,6 +59,10 @@ export function addressedTo(message: Message, recipient: Recipient): boolean {
 export function sentBy(message: Message, recipient: Recipient): boolean {
   const { session, alias } = message.from;
   if (session && session === recipient.session) return true;
+  if (alias && recipient.session) {
+    const bare = alias.replace(/^session:/u, "");
+    if (bare && recipient.session.startsWith(bare)) return true;
+  }
   return !!alias && alias === recipient.alias;
 }
 

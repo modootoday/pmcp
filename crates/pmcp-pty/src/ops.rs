@@ -77,7 +77,7 @@ impl Daemon {
             signals,
             ..Ctx::default()
         };
-        turn(&s, &self.instance, r, ctx)
+        turn(s, &self.instance, r, ctx)
     }
 
     pub(super) fn event_op(
@@ -94,6 +94,10 @@ impl Daemon {
             return Err(Fail::new(Code::BadRequest, message));
         }
         let s = self.target(id, expect)?;
+        if matches!(kind, "session_start" | "turn_end") {
+            s.term().ever_idle = true;
+            s.notify_changed();
+        }
         let signals = self.signals_of(&s.id);
         let seq = signals
             .lock()

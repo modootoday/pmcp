@@ -27,6 +27,11 @@ impl App {
                 self.keys.locked = !self.keys.locked;
                 Vec::new()
             }
+            Action::ToggleActiveOnly => {
+                self.dock_active_only = !self.dock_active_only;
+                self.dock_scroll = 0;
+                Vec::new()
+            }
             Action::Management => {
                 self.panel = match self.panel {
                     Panel::Management => Panel::Native,
@@ -245,6 +250,68 @@ impl App {
                     return Vec::new();
                 };
                 self.focused_slot = next_slot;
+                let mut effects = self.retarget(Some(id));
+                effects.extend(self.sync_extra_slots());
+                effects
+            }
+            Action::DockStep(delta) => {
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualHorizontal | LayoutKind::Wall
+                ) && delta.abs() == 1
+                {
+                    return self.run(Action::FocusNextPane);
+                }
+                self.panel = Panel::Native;
+                let workers = self.workers();
+                if workers.is_empty() {
+                    return Vec::new();
+                }
+                let cur = workers
+                    .iter()
+                    .position(|w| Some(&w.id) == self.target.as_ref());
+                let next = match cur {
+                    Some(i) => (i as isize + delta).clamp(0, (workers.len() - 1) as isize) as usize,
+                    None => {
+                        if delta < 0 {
+                            workers.len() - 1
+                        } else {
+                            0
+                        }
+                    }
+                };
+                let id = workers[next].id.clone();
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    self.dual_worker = Some(id.clone());
+                    self.focused_slot = 1;
+                }
+                let mut effects = self.retarget(Some(id));
+                effects.extend(self.sync_extra_slots());
+                effects
+            }
+            Action::LastWorker => {
+                let Some(id) = self
+                    .last_worker
+                    .clone()
+                    .filter(|id| self.sessions.iter().any(|s| &s.id == id && s.alive))
+                else {
+                    return self.fail(
+                        "observe",
+                        "no_last_worker",
+                        "No previous worker to toggle to.",
+                    );
+                };
+                self.panel = Panel::Native;
+                if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    self.dual_worker = Some(id.clone());
+                    self.focused_slot = 1;
+                }
                 let mut effects = self.retarget(Some(id));
                 effects.extend(self.sync_extra_slots());
                 effects

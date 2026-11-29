@@ -6,6 +6,8 @@ use crate::proto::TurnReq;
 use crate::session::Session;
 use crate::signals::ended;
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 const TURN_DEFAULT_MS: u64 = 120_000;
@@ -90,8 +92,70 @@ fn end(outcome: &'static str, by: &'static str) -> Option<End> {
     })
 }
 
+fn deferrable_refusal(code: &Value) -> bool {
+    matches!(code.as_str(), Some("busy" | "dialog_open"))
+}
+
+// Coalesces wakes refused while busy or awaiting a dialog and delivers once the session is idle.
+fn schedule_deferred_wake(s: Arc<Session>, text: String, ctx: Ctx) {
+    {
+        let mut slot = s.pending_wake.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(text);
+    }
+    if s.wake_watcher.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            let mut t = s.settle();
+            let status = snapshot(&s, &mut t).status;
+            if status == "exited" {
+                *s.pending_wake.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                s.wake_watcher.store(false, Ordering::SeqCst);
+                return;
+            }
+            if status == "idle" {
+                drop(t);
+                let next = s
+                    .pending_wake
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                match next {
+                    Some(msg) => {
+                        if let Ok(Delivered::Refused(r)) = deliver(&s, &msg, &ctx)
+                            && deferrable_refusal(r.get("code").unwrap_or(&Value::Null))
+                        {
+                            let mut slot = s.pending_wake.lock().unwrap_or_else(|e| e.into_inner());
+                            if slot.is_none() {
+                                *slot = Some(msg);
+                            }
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
+                    }
+                    None => {
+                        s.wake_watcher.store(false, Ordering::SeqCst);
+                        if s.pending_wake
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .is_some()
+                            && !s.wake_watcher.swap(true, Ordering::SeqCst)
+                        {
+                            continue;
+                        }
+                        return;
+                    }
+                }
+            } else {
+                drop(s.wait_changed(t, Duration::from_millis(250)));
+            }
+        }
+    });
+}
+
 // Deliver, then wait for the end: the runtime's hooks first, then the channel, the screen last.
-pub fn turn(s: &Session, instance: &str, req: TurnReq, mut ctx: Ctx) -> Result<Value, Fail> {
+pub fn turn(s: Arc<Session>, instance: &str, req: TurnReq, mut ctx: Ctx) -> Result<Value, Fail> {
     let start = Instant::now();
     let deadline = Duration::from_millis(req.timeout_ms.unwrap_or(TURN_DEFAULT_MS).min(MAX_MS));
     ctx.target = req.target.clone();
@@ -100,19 +164,33 @@ pub fn turn(s: &Session, instance: &str, req: TurnReq, mut ctx: Ctx) -> Result<V
         .map(|ms| Duration::from_millis(ms.min(MAX_MS)));
     let ((cursor, base), delivered) = deliver_within(
         budget,
-        |left| settle_into_idle(s, left),
+        |left| settle_into_idle(&s, left),
         || {
             let cursor = s.settle().transcript.next();
             let base = ctx.signals.lock().unwrap_or_else(|e| e.into_inner()).seq;
-            Ok(((cursor, base), deliver(s, &req.text, &ctx)?))
+            Ok(((cursor, base), deliver(&s, &req.text, &ctx)?))
         },
     )
     .map_err(|e| Fail::new(Code::Exited, e))?;
     let receipt = match delivered {
-        Delivered::Sent(receipt) => receipt,
+        Delivered::Sent(receipt) => {
+            if req.fire_and_forget {
+                let ms = start.elapsed().as_millis() as u64;
+                return Ok(
+                    json!({ "ok": true, "outcome": "delivered", "receipt": receipt, "duration_ms": ms }),
+                );
+            }
+            receipt
+        }
         Delivered::Refused(receipt) => {
             let code = receipt.get("code").cloned().unwrap_or(json!("guard"));
             let ms = start.elapsed().as_millis() as u64;
+            if req.defer_on_busy && deferrable_refusal(&code) {
+                schedule_deferred_wake(s, req.text, ctx);
+                return Ok(
+                    json!({ "ok": true, "outcome": "deferred", "code": code, "receipt": receipt, "duration_ms": ms }),
+                );
+            }
             return Ok(
                 json!({ "ok": true, "outcome": "refused", "code": code, "receipt": receipt, "duration_ms": ms }),
             );
@@ -131,7 +209,7 @@ pub fn turn(s: &Session, instance: &str, req: TurnReq, mut ctx: Ctx) -> Result<V
     let mut screen_done: Option<Instant> = None;
     loop {
         let mut t = s.settle();
-        let snap = snapshot(s, &mut t);
+        let snap = snapshot(&s, &mut t);
         busy_seen |= snap.matched.busy.is_some();
         let screen_reply = reply_lines(&t.transcript.lines_since(cursor), &req.text);
         let (hooks_live, signal, asked) = {

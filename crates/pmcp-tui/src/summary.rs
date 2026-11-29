@@ -71,12 +71,39 @@ pub fn dock_lines(app: &App) -> Vec<String> {
     lines
 }
 
-pub fn dock_styled_lines(app: &App, now_ms: u64) -> Vec<Line<'static>> {
+pub fn dock_styled_lines(app: &App, now_ms: u64, max_rows: usize) -> Vec<Line<'static>> {
     let dialogs = pending_dialogs(app).len();
     let workers = app.workers();
     let alive = workers.iter().filter(|w| w.alive).count();
+    let total = workers.len();
+    let filter_tag = if app.dock_active_only {
+        " [ACTIVE]"
+    } else {
+        ""
+    };
+    let footer_rows = 6;
+    let list_cap = max_rows.saturating_sub(1 + footer_rows).max(1);
+    let sel = workers
+        .iter()
+        .position(|w| app.target.as_ref() == Some(&w.id))
+        .unwrap_or(0);
+    let start = if total <= list_cap {
+        0
+    } else if sel >= list_cap {
+        (sel + 1 - list_cap).min(total - list_cap)
+    } else {
+        app.dock_scroll.min(total - list_cap)
+    };
+    let end = (start + list_cap).min(total);
+    let page_tag = if total > list_cap {
+        format!(" [{}-{}/{total}]", start + 1, end)
+    } else {
+        String::new()
+    };
     let header = if dialogs > 0 {
-        format!("WORKERS ({alive} alive | {dialogs} DIALOG)")
+        format!("WORKERS ({alive} alive | {dialogs} DIALOG){filter_tag}{page_tag}")
+    } else if !filter_tag.is_empty() || !page_tag.is_empty() {
+        format!("WORKERS ({alive} alive){filter_tag}{page_tag}")
     } else {
         "WORKERS / observe only".to_string()
     };
@@ -84,7 +111,8 @@ pub fn dock_styled_lines(app: &App, now_ms: u64) -> Vec<Line<'static>> {
         header,
         Style::default().add_modifier(Modifier::BOLD),
     ))];
-    for (i, w) in workers.iter().enumerate() {
+    for (offset, w) in workers[start..end].iter().enumerate() {
+        let i = start + offset;
         let shown = if app.target.as_ref() == Some(&w.id) {
             ">"
         } else if w.alive && w.status == "dialog" {
@@ -105,7 +133,7 @@ pub fn dock_styled_lines(app: &App, now_ms: u64) -> Vec<Line<'static>> {
                         .fg(Color::Yellow)
                         .add_modifier(Modifier::BOLD),
                 ),
-                "busy" | "starting" => ("[BUSY]", Style::default().fg(Color::Cyan)),
+                "busy" | "starting" | "working" => ("[BUSY]", Style::default().fg(Color::Cyan)),
                 "idle" => ("[IDLE]", Style::default().fg(Color::Green)),
                 _ => ("[OTHER]", Style::default().fg(Color::Gray)),
             }
@@ -131,9 +159,9 @@ pub fn dock_styled_lines(app: &App, now_ms: u64) -> Vec<Line<'static>> {
     lines.push(Line::from(""));
     for hint in [
         "Alt+a / Ctrl-g a: approvals",
+        "Alt+Up/Dn/Pg: dock | ;: last",
         "Ctrl-g v/-: split | z: zoom",
-        "Ctrl-g f: 2x2 wall | l: lock",
-        "Ctrl-g w: worker | m: main",
+        "Ctrl-g f: 2x2 wall | u: active",
         "Ctrl-g d: detach | ?: keys",
     ] {
         lines.push(Line::from(Span::styled(
@@ -177,7 +205,7 @@ pub fn coordination_lines(app: &App) -> Vec<String> {
     let busy = app
         .sessions
         .iter()
-        .filter(|s| s.alive && s.status == "busy")
+        .filter(|s| s.alive && matches!(s.status.as_str(), "busy" | "starting" | "working"))
         .count();
     vec![
         target,

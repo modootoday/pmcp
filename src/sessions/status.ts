@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { basename } from "node:path";
 
 import { checkoutOf, hasLinkedWorktrees } from "./checkout.js";
 import { restartNotes, type CurrentHooks } from "./hook-freshness.js";
@@ -74,10 +75,12 @@ export function statusLines(
   const records = store.registry.list();
   const latest = store.broadcast.list().at(-1);
   if (latest) {
+    const sender = latest.by.replace(/^session:/u, "");
     const unseen = records.filter(
       (record) =>
         record.live &&
         record.session !== latest.by &&
+        (!sender || !record.session.startsWith(sender)) &&
         record.alias !== latest.by &&
         Number(record.seenBroadcast ?? 0) < Number(latest.id),
     );
@@ -91,13 +94,22 @@ export function statusLines(
     const runtime = record.runtime ? ` ${record.runtime}` : "";
     const transport = wakeable?.(record);
     const wake = transport ? ` wake:${transport}` : "";
+    const location =
+      record.branch || (record.worktree ? basename(record.worktree) : "-");
     lines.push(
-      `${nameOf(record).padEnd(12)} ${String(record.status ?? "").padEnd(8)}${waiting}${runtime}${wake} ${record.branch || "-"} ${record.lastAction ?? ""}`.trimEnd(),
+      `${nameOf(record).padEnd(12)} ${String(record.status ?? "").padEnd(8)}${waiting}${runtime}${wake} ${location} ${record.lastAction ?? ""}`.trimEnd(),
     );
   }
-  if (current)
-    lines.push(
-      ...restartNotes(records, current).map((note) => `RESTART ${note}`),
-    );
+  if (current) {
+    const notes = restartNotes(records, current);
+    if (notes.length >= 3) {
+      const names = notes.map((note) => note.split(/\s+/u)[0] ?? note);
+      lines.push(
+        `RESTART ${notes.length} session(s) predating current hooks: ${names.join(", ")}`,
+      );
+    } else {
+      lines.push(...notes.map((note) => `RESTART ${note}`));
+    }
+  }
   return lines;
 }

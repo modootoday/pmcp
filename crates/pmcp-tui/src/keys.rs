@@ -37,6 +37,9 @@ pub enum Action {
     ToggleZoom,
     ToggleWall,
     FocusNextPane,
+    DockStep(isize),
+    LastWorker,
+    ToggleActiveOnly,
     Resize(ResizeDir),
     ToggleLock,
     Detach,
@@ -106,9 +109,11 @@ impl Keys {
             KeyCode::Right if shift => Some(Action::Resize(ResizeDir::Right)),
             KeyCode::Up if shift => Some(Action::Resize(ResizeDir::Up)),
             KeyCode::Down if shift => Some(Action::Resize(ResizeDir::Down)),
-            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down if !shift => {
-                Some(Action::FocusNextPane)
-            }
+            KeyCode::Up if !shift => Some(Action::DockStep(-1)),
+            KeyCode::Down if !shift => Some(Action::DockStep(1)),
+            KeyCode::PageUp if !shift => Some(Action::DockStep(-10)),
+            KeyCode::PageDown if !shift => Some(Action::DockStep(10)),
+            KeyCode::Left | KeyCode::Right if !shift => Some(Action::FocusNextPane),
             _ => None,
         }
     }
@@ -156,6 +161,8 @@ impl Keys {
                 'z' => Action::ToggleZoom,
                 'f' => Action::ToggleWall,
                 'o' => Action::FocusNextPane,
+                ';' => Action::LastWorker,
+                'u' => Action::ToggleActiveOnly,
                 'H' => Action::Resize(ResizeDir::Left),
                 'L' => Action::Resize(ResizeDir::Right),
                 'K' => Action::Resize(ResizeDir::Up),

@@ -201,6 +201,12 @@ pub struct TurnReq {
     /// Wait up to this long for the session to be idle before delivering; a dialog still refuses.
     #[serde(default)]
     pub wait_idle_ms: Option<u64>,
+    /// Return immediately once delivery starts instead of waiting for the turn to complete.
+    #[serde(default)]
+    pub fire_and_forget: bool,
+    /// When refused due to busy or dialog_open, defer and deliver automatically once idle.
+    #[serde(default)]
+    pub defer_on_busy: bool,
 }
 
 /// What a structured channel needs that only the caller knows: the runtime's own session or

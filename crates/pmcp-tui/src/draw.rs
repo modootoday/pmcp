@@ -97,7 +97,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
             lines(vec!["│".into(); rule.height as usize], rule).style(bstyle),
             rule,
         );
-        let styled: Vec<Line> = dock_styled_lines(app, now)
+        let styled: Vec<Line> = dock_styled_lines(app, now, dock.height as usize)
             .into_iter()
             .take(dock.height as usize)
             .collect();
