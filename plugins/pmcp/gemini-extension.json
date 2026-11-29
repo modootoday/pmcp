@@ -1,11 +1,11 @@
 {
   "name": "pmcp",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "mcpServers": {
     "pmcp": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@modootoday/pmcp@0.40.0", "serve"]
+      "args": ["-y", "@modootoday/pmcp@0.41.0", "serve"]
     }
   }
 }
