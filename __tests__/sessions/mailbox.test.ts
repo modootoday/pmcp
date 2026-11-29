@@ -111,6 +111,10 @@ describe("mailbox store", () => {
       worktree: "/w",
     });
     expect(store.mailbox.inbox(other)).toEqual([]);
+    const deskOnly = session("dddddddd-4444", {
+      worktree: "/w/.claude/worktrees/reviewer-desk",
+    });
+    expect(store.mailbox.inbox(deskOnly).map((m) => m.id)).toEqual([ids.alias]);
   });
 
   it("keeps broadcast.json for its readers and carries the broadcast as a message to all", () => {

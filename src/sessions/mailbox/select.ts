@@ -34,7 +34,11 @@ function matches(selector: string, recipient: Recipient): boolean {
   const [kind, value] = splitSelector(selector);
   if (kind === "session")
     return !!recipient.session && recipient.session.startsWith(value);
-  if (kind === "alias") return recipient.alias === value;
+  if (kind === "alias")
+    return (
+      recipient.alias === value ||
+      (!!recipient.worktree && basename(recipient.worktree) === value)
+    );
   if (kind === "role") return (recipient.roles ?? []).includes(value);
   if (!isWorktree(kind) || !recipient.worktree) return false;
   return recipient.worktree === value || basename(recipient.worktree) === value;

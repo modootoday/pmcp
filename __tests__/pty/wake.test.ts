@@ -76,6 +76,8 @@ describe("waking a session hosted by pmcp-pty", () => {
         timeout_ms: 2000,
         expect: { instance: "4242-1792478000000" },
         target: { session },
+        defer_on_busy: true,
+        fire_and_forget: true,
       },
     ]);
     const audit = readFileSync(join(store.dir, "messages.jsonl"), "utf8")
