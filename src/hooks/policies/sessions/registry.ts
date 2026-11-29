@@ -60,6 +60,10 @@ export const registry: Policy<object> = {
       known?.pid === undefined || input.event === "session_start";
     const runtime = starting ? runtimePid() : undefined;
     const pid = runtime === undefined ? {} : { pid: runtime };
+    const runtimeField =
+      starting || known?.runtime === undefined
+        ? { runtime: input.runtime }
+        : {};
     // The pmcp-pty host this runtime runs in, when it is the hosted process itself.
     const hosted = runtime === undefined ? {} : ptyFields(process.env, runtime);
     // The policy a session started under, so status can say when it predates the current one.
@@ -70,6 +74,7 @@ export const registry: Policy<object> = {
       : {};
     const record = ctx.store.registry.upsert(session, {
       ...fields(input),
+      ...runtimeField,
       ...pid,
       ...policy,
       ...wake,

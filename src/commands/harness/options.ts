@@ -57,4 +57,14 @@ export const harnessOptions: readonly OptionSpec[] = [
     describe: "Literal single-line UTF-8 input without submission",
     placeholder: "<file>",
   },
+  {
+    name: "name",
+    describe: "Session name on the pmcp-pty host",
+    placeholder: "<name>",
+  },
+  {
+    name: "detach",
+    describe: "Start or swap on pmcp-pty without attaching this terminal",
+    boolean: true,
+  },
 ];

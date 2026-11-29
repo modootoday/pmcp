@@ -21,19 +21,58 @@ export async function runHistory(context: CommandContext): Promise<number> {
     const rest = context.args.positional.slice(2);
     const maybeRuntime = runtimeIdOf(rest[0] ?? "");
     const explicit =
-      maybeRuntime === "codex" || maybeRuntime === "antigravity"
+      maybeRuntime === "codex" ||
+      maybeRuntime === "antigravity" ||
+      maybeRuntime === "claude"
         ? maybeRuntime
         : null;
     const runtime = explicit ?? "codex";
     const [archive, socket, model, ...extra] = explicit ? rest.slice(1) : rest;
     if (!archive || !socket || extra.length) {
       throw new ArgumentError(
-        "Usage: pmcp harness history wake-open [codex|antigravity] <archive> <socket> [model]",
+        "Usage: pmcp harness history wake-open [codex|antigravity|claude] <archive> <socket> [model] [--name <name>] [--detach]",
       );
     }
     const { openWakeableHistory } =
       await import("../../harness/continuity/open-wakeable.js");
-    return openWakeableHistory(runtime, archive, socket, model);
+    return openWakeableHistory(runtime, archive, socket, model, {
+      name: context.args.options.get("name")?.at(-1),
+      detach: context.args.flags.has("detach"),
+    });
+  }
+  if (context.args.positional[1] === "swap") {
+    const [, , previousId, runtimeName, archive, socket, model, ...extra] =
+      context.args.positional;
+    const normalized = runtimeIdOf(runtimeName ?? "");
+    const runtime =
+      normalized === "codex" ||
+      normalized === "antigravity" ||
+      normalized === "claude"
+        ? normalized
+        : null;
+    if (!previousId || !runtime || !archive || !socket || extra.length) {
+      throw new ArgumentError(
+        "Usage: pmcp harness history swap <pty-session> <codex|antigravity|claude> <archive> <socket> [model] [--name <name>] [--detach]",
+      );
+    }
+    const { swapWakeableHistory } =
+      await import("../../harness/continuity/open-wakeable.js");
+    const result = await swapWakeableHistory(
+      previousId,
+      runtime,
+      archive,
+      socket,
+      model,
+      {
+        name: context.args.options.get("name")?.at(-1),
+        detach: context.args.flags.has("detach"),
+      },
+    );
+    if (context.args.flags.has("detach")) {
+      context.ui.data(`${JSON.stringify(result)}\n`);
+      return 0;
+    }
+    return result.exitCode ?? 0;
   }
   if (context.args.positional[1] === "open") {
     const [, , runtimeName, archive, ...extra] = context.args.positional;

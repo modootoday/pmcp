@@ -107,11 +107,23 @@ export const harnessSpec: CommandSpec = {
     },
     {
       name: "history wake-open",
-      describe: "Open a Codex history session on a pmcp-pty host",
-      usage: "pmcp harness history wake-open <archive> <socket> [model]",
-      options: [],
+      describe: "Open a wakeable history session on a pmcp-pty host",
+      usage:
+        "pmcp harness history wake-open [codex|antigravity|claude] <archive> <socket> [model] [--name <name>] [--detach]",
+      options: ["name", "detach"],
       examples: [
-        'pmcp harness history wake-open history.jsonl "$PMCP_PTY_SOCKET"',
+        'pmcp harness history wake-open antigravity history.jsonl "$PMCP_PTY_SOCKET" --name desk-a',
+      ],
+    },
+    {
+      name: "history swap",
+      describe:
+        "Replace a live pmcp-pty session with another provider using an archive",
+      usage:
+        "pmcp harness history swap <pty-session> <codex|antigravity|claude> <archive> <socket> [model] [--name <name>] [--detach]",
+      options: ["name", "detach"],
+      examples: [
+        'pmcp harness history swap desk-a claude history.jsonl "$PMCP_PTY_SOCKET"',
       ],
     },
     {

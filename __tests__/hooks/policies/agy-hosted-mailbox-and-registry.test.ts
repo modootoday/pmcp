@@ -94,4 +94,27 @@ describe("pmcp-pty hosted mailbox wake filtering", () => {
     const out = await decide(before, policy, { store });
     expect(out.context).toBeUndefined();
   });
+
+  it("records runtime on first before_tool when session_start was not observed", async () => {
+    const store = scratchStore();
+    const policy = compiled([guard("sessions.registry", "warn", {})], {
+      targets: ["antigravity"],
+    });
+    const before = {
+      contract: 2 as const,
+      runtime: "antigravity" as const,
+      event: "before_tool" as const,
+      session: { id: session },
+      cwd: root,
+      projectRoot: root,
+      tool: {
+        kind: "shell" as const,
+        native: "run_command",
+        command: "git status",
+        paths: [],
+      },
+    };
+    await decide(before, policy, { store });
+    expect(store.registry.get(session)?.runtime).toBe("antigravity");
+  });
 });

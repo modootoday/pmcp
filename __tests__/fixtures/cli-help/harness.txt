@@ -20,7 +20,9 @@ pmcp harness
                            file
     history archive        Normalize native session history into a local file
     history open           Open a native session with a local history file
-    history wake-open      Open a Codex history session on a pmcp-pty host
+    history wake-open      Open a wakeable history session on a pmcp-pty host
+    history swap           Replace a live pmcp-pty session with another provider
+                           using an archive
     mcp                    A stdio MCP server for one pmcp-pty socket
                            (PMCP_PTY_SOCKET)
     capabilities inspect   Report what this host can run
@@ -71,6 +73,9 @@ pmcp harness
     --mode <mode>        Control cli/native; attachment observe/write
     --request-id <id>    Explicit input idempotency key
     --text-file <file>   Literal single-line UTF-8 input without submission
+    --name <name>        Session name on the pmcp-pty host
+    --detach             Start or swap on pmcp-pty without attaching this
+                         terminal
 
   Examples
     pmcp harness doctor inspect
