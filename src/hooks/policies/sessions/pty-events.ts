@@ -29,6 +29,7 @@ function messageOf(input: HookInput): string | undefined {
 export function notifyHost(
   record: SessionRecord | null,
   input: HookInput,
+  stateDir?: string,
 ): void {
   const ref = record ? ptyRef(record) : null;
   const kind = kindOf(input);
@@ -39,6 +40,7 @@ export function notifyHost(
     kind,
     message: messageOf(input),
     session: input.session.id,
+    ...(stateDir ? { state_dir: stateDir } : {}),
     expect: { instance: ref.instance },
   });
   const client = createConnection(ref.socket);

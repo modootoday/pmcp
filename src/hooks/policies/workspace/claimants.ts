@@ -17,3 +17,10 @@ export function claimants(
 export function claimantNotice(root: string, names: readonly string[]): string {
   return `Another live session works in ${root}: ${names.join(", ")}. Edit only files that are yours, and name every path when you commit.`;
 }
+
+export function claimantRefusal(
+  root: string,
+  names: readonly string[],
+): string {
+  return `Refused edit in ${root}: another live session owns this worktree (${names.join(", ")}). Switch to your own worktree or coordinate through pmcp sessions.`;
+}

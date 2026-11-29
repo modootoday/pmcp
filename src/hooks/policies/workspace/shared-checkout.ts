@@ -9,22 +9,27 @@ import {
   type Checkout,
 } from "../../../sessions/checkout.js";
 import { onlyKeys, pass, type Policy, type PolicyContext } from "../types.js";
-import { claimantNotice, claimants } from "./claimants.js";
+import { claimantNotice, claimantRefusal, claimants } from "./claimants.js";
 import { addTouched, stillDirty } from "./leftovers.js";
 
 export interface SharedCheckoutOptions {
   readonly warnOnSession: boolean;
   readonly trackEdits: boolean;
   readonly warnClaimants: boolean;
+  readonly denyForeignClaimants: boolean;
 }
 
 type Context = PolicyContext<SharedCheckoutOptions>;
 
-const shared = (checkout: Checkout | null): checkout is Checkout =>
-  checkout !== null && checkout.main && hasLinkedWorktrees(checkout);
+const shared = (checkout: Checkout): boolean =>
+  checkout.main && hasLinkedWorktrees(checkout);
 
-function flag(raw: Readonly<Record<string, unknown>>, key: string): boolean {
-  const value = raw[key] ?? true;
+function flag(
+  raw: Readonly<Record<string, unknown>>,
+  key: string,
+  fallback = true,
+): boolean {
+  const value = raw[key] ?? fallback;
   if (typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
   return value;
 }
@@ -32,7 +37,12 @@ function flag(raw: Readonly<Record<string, unknown>>, key: string): boolean {
 function sessionWarning(input: HookInput, ctx: Context): string[] {
   const checkout = checkoutOf(input.cwd);
   const record = ctx.store.registry.get(input.session.id);
-  if (!ctx.options.warnOnSession || !shared(checkout) || record?.sharedWarned)
+  if (
+    !ctx.options.warnOnSession ||
+    !checkout ||
+    !shared(checkout) ||
+    record?.sharedWarned
+  )
     return [];
   ctx.store.registry.upsert(input.session.id, { sharedWarned: true });
   return [
@@ -71,16 +81,30 @@ function leftovers(input: HookInput, ctx: Context): string[] {
   ];
 }
 
-function onEdit(input: HookInput, ctx: Context): string[] {
+function onEdit(input: HookInput, ctx: Context): Decision {
   const target = input.tool?.paths[0];
   const checkout = target ? checkoutOf(dirname(target)) : null;
-  if (!target || !checkout) return [];
+  if (!target || !checkout) return pass;
   const lines: string[] = [];
-  const others = ctx.options.warnClaimants
+  const checkClaimants =
+    ctx.options.warnClaimants || ctx.options.denyForeignClaimants;
+  const others = checkClaimants
     ? claimants(ctx.store, input.session.id, checkout.root)
     : [];
-  if (others.length > 0) lines.push(claimantNotice(checkout.root, others));
-  if (!ctx.options.trackEdits || !shared(checkout)) return lines;
+  if (
+    others.length > 0 &&
+    ctx.options.denyForeignClaimants &&
+    !shared(checkout)
+  ) {
+    return {
+      verdict: "deny",
+      reason: claimantRefusal(checkout.root, others),
+    };
+  }
+  if (others.length > 0 && ctx.options.warnClaimants)
+    lines.push(claimantNotice(checkout.root, others));
+  if (!ctx.options.trackEdits || !shared(checkout))
+    return lines.length > 0 ? { context: lines } : pass;
   const record = ctx.store.registry.get(input.session.id);
   ctx.store.registry.upsert(input.session.id, {
     sharedRoot: checkout.root,
@@ -96,14 +120,7 @@ function onEdit(input: HookInput, ctx: Context): string[] {
       `You are editing the shared checkout ${checkout.root}, not a linked worktree. Deliver this change within the task, or make it in a linked or scratch worktree; an edit left here blocks syncing the shared main.`,
     );
   }
-  return lines;
-}
-
-function notices(input: HookInput, ctx: Context): string[] {
-  if (input.event === "before_tool") return onEdit(input, ctx);
-  const lines = sessionWarning(input, ctx);
-  if (input.event === "prompt") lines.push(...leftovers(input, ctx));
-  return lines;
+  return lines.length > 0 ? { context: lines } : pass;
 }
 
 export const sharedCheckout: Policy<SharedCheckoutOptions> = {
@@ -118,16 +135,20 @@ export const sharedCheckout: Policy<SharedCheckoutOptions> = {
       "warn_on_session",
       "track_edits",
       "warn_claimants",
+      "deny_foreign_claimants",
     ]);
     return {
       warnOnSession: flag(raw, "warn_on_session"),
       trackEdits: flag(raw, "track_edits"),
       warnClaimants: flag(raw, "warn_claimants"),
+      denyForeignClaimants: flag(raw, "deny_foreign_claimants", false),
     };
   },
   evaluate(input, ctx): Decision {
     if (!input.session.id) return pass;
-    const lines = notices(input, ctx);
+    if (input.event === "before_tool") return onEdit(input, ctx);
+    const lines = sessionWarning(input, ctx);
+    if (input.event === "prompt") lines.push(...leftovers(input, ctx));
     return lines.length > 0 ? { context: lines } : pass;
   },
 };

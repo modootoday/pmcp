@@ -203,8 +203,9 @@ impl Daemon {
                 kind,
                 message,
                 session,
+                state_dir,
                 expect,
-            } => self.event_op(&id, &kind, message, session, expect.as_ref()),
+            } => self.event_op(&id, &kind, message, session, state_dir, expect.as_ref()),
             Request::Write(w) => self.write(w),
             Request::Key { id, key, expect } => {
                 let s = self.input_target(&id, expect.as_ref())?;

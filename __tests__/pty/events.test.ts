@@ -74,6 +74,7 @@ describe("a hosted runtime's hooks reporting turns to pmcp-pty", () => {
         id: "s7",
         kind: "turn_start",
         session: "claude-hosted-0001",
+        state_dir: store.dir,
         expect: { instance: "4242-1" },
       },
       {
@@ -82,6 +83,7 @@ describe("a hosted runtime's hooks reporting turns to pmcp-pty", () => {
         kind: "turn_end",
         message: long,
         session: "claude-hosted-0001",
+        state_dir: store.dir,
         expect: { instance: "4242-1" },
       },
     ]);

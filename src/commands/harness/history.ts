@@ -18,15 +18,22 @@ export async function runHistory(context: CommandContext): Promise<number> {
     return runHistorySwitch(context);
   }
   if (context.args.positional[1] === "wake-open") {
-    const [, , archive, socket, model, ...extra] = context.args.positional;
+    const rest = context.args.positional.slice(2);
+    const maybeRuntime = runtimeIdOf(rest[0] ?? "");
+    const explicit =
+      maybeRuntime === "codex" || maybeRuntime === "antigravity"
+        ? maybeRuntime
+        : null;
+    const runtime = explicit ?? "codex";
+    const [archive, socket, model, ...extra] = explicit ? rest.slice(1) : rest;
     if (!archive || !socket || extra.length) {
       throw new ArgumentError(
-        "Usage: pmcp harness history wake-open <archive> <socket> [model]",
+        "Usage: pmcp harness history wake-open [codex|antigravity] <archive> <socket> [model]",
       );
     }
-    const { openWakeableCodex } =
+    const { openWakeableHistory } =
       await import("../../harness/continuity/open-wakeable.js");
-    return openWakeableCodex(archive, socket, model);
+    return openWakeableHistory(runtime, archive, socket, model);
   }
   if (context.args.positional[1] === "open") {
     const [, , runtimeName, archive, ...extra] = context.args.positional;

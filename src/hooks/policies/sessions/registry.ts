@@ -75,7 +75,7 @@ export const registry: Policy<object> = {
       ...wake,
       ...hosted,
     });
-    notifyHost(record, input);
+    notifyHost(record, input, ctx.store.dir);
     return pass;
   },
 };

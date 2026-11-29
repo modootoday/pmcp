@@ -18,8 +18,10 @@ repository that also has linked worktrees, tracks the files it edits there,
 and names leftovers not yet delivered, because they block syncing the shared main for
 everyone. Keys: `enabled` (`"auto"` default, following `[git] enabled`, or a
 boolean), `warn_on_session`, `track_edits`, `warn_claimants` (booleans, default
-`true`). Like every feature it is opt-in: declare the table, even empty, to
-turn it on.
+`true`), and `deny_foreign_claimants` (boolean, default `false`; when `true`,
+refuses edits inside a linked worktree owned by another live session while
+keeping shared-checkout notices non-blocking). Like every feature it is opt-in:
+declare the table, even empty, to turn it on.
 
 `[git.worktrees]` configures the linked worktrees `pmcp git worktree` creates:
 

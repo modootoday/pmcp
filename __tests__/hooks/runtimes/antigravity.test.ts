@@ -58,6 +58,82 @@ describe("antigravity adapter on recorded 1.3.3 payloads", () => {
     expect(edit.tool).toMatchObject({
       kind: "edit",
       paths: [`${root}/probe-edit.txt`],
+      edit: { path: `${root}/probe-edit.txt`, content: "hello\n" },
+    });
+  });
+
+  it("extracts EditRequest payloads for write_file, edit_file and replace tools", () => {
+    const written = agy.normalize(
+      "PreToolUse",
+      call("write_file", { Path: `${root}/a.md`, Content: "full\n" }).payload,
+      root,
+    )!;
+    expect(written.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      content: "full\n",
+    });
+
+    const appended = agy.normalize(
+      "PreToolUse",
+      call("write_file", {
+        Path: `${root}/a.md`,
+        Content: "tail\n",
+        Append: true,
+      }).payload,
+      root,
+    )!;
+    expect(appended.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      content: "tail\n",
+      append: true,
+    });
+
+    const edited = agy.normalize(
+      "PreToolUse",
+      call("edit_file", {
+        Path: `${root}/a.md`,
+        Target: "old",
+        Replacement: "new",
+      }).payload,
+      root,
+    )!;
+    expect(edited.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      replacements: [{ old: "old", new: "new", all: true }],
+    });
+
+    const replaced = agy.normalize(
+      "PreToolUse",
+      call("replace_file_content", {
+        TargetFile: `${root}/a.md`,
+        TargetContent: "x",
+        ReplacementContent: "y",
+        AllowMultiple: false,
+      }).payload,
+      root,
+    )!;
+    expect(replaced.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      replacements: [{ old: "x", new: "y", all: false }],
+    });
+
+    const multi = agy.normalize(
+      "PreToolUse",
+      call("multi_replace_file_content", {
+        TargetFile: `${root}/a.md`,
+        ReplacementChunks: [
+          { TargetContent: "a", ReplacementContent: "b", AllowMultiple: false },
+          { TargetContent: "c", ReplacementContent: "d", AllowMultiple: true },
+        ],
+      }).payload,
+      root,
+    )!;
+    expect(multi.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      replacements: [
+        { old: "a", new: "b", all: false },
+        { old: "c", new: "d", all: true },
+      ],
     });
   });
 

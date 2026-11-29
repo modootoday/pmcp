@@ -43,6 +43,15 @@ export function matchedPaths(
 
 // The file's text once the edit is applied, or null when the request cannot say.
 export function previewText(edit: EditRequest, cwd: string): string | null {
+  if (edit.append && edit.content !== undefined) {
+    let base = "";
+    try {
+      base = readFileSync(resolve(cwd, edit.path), "utf8");
+    } catch {
+      base = "";
+    }
+    return base + edit.content;
+  }
   if (edit.content !== undefined) return edit.content;
   if (!edit.replacements) return null;
   let text: string;

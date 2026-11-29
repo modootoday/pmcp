@@ -37,6 +37,7 @@ pub struct SpawnSpec {
     pub ring_bytes: usize,
     pub profile: Arc<Profile>,
     pub labels: BTreeMap<String, String>,
+    pub on_exit: Option<Box<dyn FnOnce() + Send>>,
 }
 
 fn nz(v: u16) -> NonZeroU16 {
@@ -111,6 +112,7 @@ impl Session {
         let s = session.clone();
         std::thread::spawn(move || s.pump_output(reader));
         let s = session.clone();
+        let on_exit = spec.on_exit;
         std::thread::spawn(move || {
             let status = child.wait();
             let info = match status {
@@ -125,6 +127,9 @@ impl Session {
             };
             s.term().exit = Some(info);
             s.changed.notify_all();
+            if let Some(cb) = on_exit {
+                cb();
+            }
         });
         Ok(session)
     }

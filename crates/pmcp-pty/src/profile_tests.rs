@@ -102,6 +102,24 @@ fn a_dim_suggestion_is_not_a_draft_and_does_not_fill_the_box() {
 }
 
 #[test]
+fn agy_1_5_18_mode_placeholder_is_empty_and_braille_timer_is_busy() {
+    let p = builtin().get("agy").unwrap();
+    let rule = "─".repeat(40);
+    let placeholder = format!(
+        "{rule}\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n{rule}"
+    );
+    assert_eq!(p.observe(&placeholder).input_empty, Some(true));
+    assert_eq!(p.draft(&placeholder, &placeholder).as_deref(), Some(""));
+
+    let typed = format!("{rule}\n> check status\n{rule}");
+    assert_eq!(p.observe(&typed).input_empty, Some(false));
+    assert_eq!(p.draft(&typed, &typed).as_deref(), Some("check status"));
+
+    let busy = p.observe("⡿  Formulating output to match request... 2s");
+    assert_eq!(busy.busy.as_deref(), Some("braille-timer"));
+}
+
+#[test]
 fn every_runtime_profile_names_its_version_and_delivery() {
     let set = builtin();
     for name in ["claude", "codex", "gemini", "agy", "grok", "opencode"] {

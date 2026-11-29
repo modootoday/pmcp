@@ -82,6 +82,9 @@ pub enum Request {
         /// the TUI shows instead of guessing one.
         #[serde(default)]
         session: Option<String>,
+        /// Session store directory for synthetic session_end cleanup when the child exits.
+        #[serde(default)]
+        state_dir: Option<String>,
         #[serde(default)]
         expect: Option<Expect>,
     },

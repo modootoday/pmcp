@@ -54,6 +54,7 @@ impl Daemon {
             channel = Some(ch);
         }
         let helper_of = channel.as_ref().and_then(|c| c.helper.clone());
+        let exit_signals = self.signals_of(&id);
         let spawned = Session::spawn(SpawnSpec {
             id: id.clone(),
             name,
@@ -66,6 +67,9 @@ impl Daemon {
             ring_bytes: req.ring_kb.unwrap_or(256) * 1024,
             profile: profile.clone(),
             labels: req.labels,
+            on_exit: Some(Box::new(move || {
+                crate::signals::cleanup_session_record(&exit_signals);
+            })),
         });
         // A helper whose TUI never started is stopped at once; otherwise it goes with its TUI.
         let session = match (spawned, helper_of) {

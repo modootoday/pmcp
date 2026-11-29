@@ -55,6 +55,7 @@ export interface ShellRedirect {
 export interface EditRequest {
   readonly path: string;
   readonly content?: string;
+  readonly append?: boolean;
   readonly replacements?: readonly {
     readonly old: string;
     readonly new: string;

@@ -86,6 +86,7 @@ impl Daemon {
         kind: &str,
         message: Option<String>,
         session: Option<String>,
+        state_dir: Option<String>,
         expect: Option<&Expect>,
     ) -> Result<Value, Fail> {
         if !KINDS.contains(&kind) {
@@ -97,7 +98,7 @@ impl Daemon {
         let seq = signals
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .hook(kind, message, session);
+            .hook(kind, message, session, state_dir);
         Ok(json!({ "ok": true, "seq": seq }))
     }
 

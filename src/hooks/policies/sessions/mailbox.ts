@@ -55,13 +55,21 @@ function recipientOf(
 const WAKE_PREFIX = "pmcp mail:";
 
 // A session hosted by pmcp-pty gets mail only on the wake turn that announces it: as context on
-// any other prompt, the notice took over turns pmcp-pty sent (grok and agy answered mail first).
+// any other prompt, the notice took over turns pmcp-pty sent. Antigravity's prompt hook carries
+// no prompt text, so only its prompt event bypasses prefix filtering.
 function heldForWake(
   input: HookInput,
   ctx: PolicyContext<MailboxOptions>,
 ): boolean {
   const record = ctx.store.registry.get(input.session.id);
   if (!record || !ptyRef(record)) return false;
+  if (
+    input.event === "prompt" &&
+    input.runtime === "antigravity" &&
+    input.prompt === undefined
+  ) {
+    return false;
+  }
   const wake =
     input.event === "prompt" &&
     (input.prompt ?? "").trimStart().startsWith(WAKE_PREFIX);

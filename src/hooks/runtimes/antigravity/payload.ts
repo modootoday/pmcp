@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 
-import type { HookInput, NeutralEvent } from "../../contract.js";
+import type { EditRequest, HookInput, NeutralEvent } from "../../contract.js";
 import { toolKind } from "./events.js";
 
 type Raw = Record<string, unknown>;
@@ -68,6 +68,7 @@ export function normalize(
               ? { command: text(args["CommandLine"]) ?? "" }
               : {}),
             paths: kind === "shell" ? [] : paths,
+            ...editFields(name, args, paths),
           },
         }
       : {}),
@@ -75,4 +76,55 @@ export function normalize(
       ? { stop: { active: count(raw["executionNum"]) > 0 } }
       : {}),
   };
+}
+
+type Replacement = NonNullable<EditRequest["replacements"]>[number];
+
+function chunkReplacement(value: unknown): Replacement | null {
+  const item = object(value);
+  const old = text(item["TargetContent"]);
+  const next = text(item["ReplacementContent"]);
+  if (old === undefined || next === undefined) return null;
+  return { old, new: next, all: item["AllowMultiple"] === true };
+}
+
+// Extract structured edit payloads so pre-edit policies can inspect content before writes.
+function editFields(
+  name: string,
+  args: Raw,
+  paths: readonly string[],
+): { edit?: EditRequest } {
+  const path = paths[0];
+  if (path === undefined) return {};
+  if (name === "write_to_file") {
+    const content = text(args["CodeContent"]);
+    return content === undefined ? {} : { edit: { path, content } };
+  }
+  if (name === "write_file") {
+    const content = text(args["Content"]);
+    if (content === undefined) return {};
+    return args["Append"] === true
+      ? { edit: { path, content, append: true } }
+      : { edit: { path, content } };
+  }
+  if (name === "edit_file") {
+    // agy 1.5.18 edit_file replaces every occurrence of Target when it appears multiple times.
+    const old = text(args["Target"]);
+    const next = text(args["Replacement"]);
+    if (old === undefined || next === undefined) return {};
+    return { edit: { path, replacements: [{ old, new: next, all: true }] } };
+  }
+  if (name === "replace_file_content") {
+    const item = chunkReplacement(args);
+    return item ? { edit: { path, replacements: [item] } } : {};
+  }
+  if (
+    name === "multi_replace_file_content" &&
+    Array.isArray(args["ReplacementChunks"])
+  ) {
+    const list = (args["ReplacementChunks"] as unknown[]).map(chunkReplacement);
+    if (list.length === 0 || list.some((item) => !item)) return {};
+    return { edit: { path, replacements: list as Replacement[] } };
+  }
+  return {};
 }

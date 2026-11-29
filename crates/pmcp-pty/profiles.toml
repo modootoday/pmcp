@@ -278,7 +278,7 @@ source = "live captures of opencode 1.18.33, 2026-10-20 and 2026-10-21; first dr
 
 [profiles.agy]
 argv0 = ["agy"]
-version = "1.4.3"
+version = "1.5.18"
 delivery = "screen"
 idle_ms = 1500
 
@@ -312,6 +312,11 @@ name = "working"
 regex = '(?m)^esc to cancel\b|(?m)^\s*[⠀-⣿]\s+(Generating|Running|Waiting)|Press esc to interrupt generation\.'
 source = "live capture, 2026-10-20; agy 1.4.3 binary @92190672. The esc footer also shows under a dialog, which status checks first"
 
+[[profiles.agy.busy]]
+name = "braille-timer"
+regex = '(?m)^\s*[⠀-⣿]\s+\S.*\s\d+s\s*$'
+source = "live capture of agy 1.5.18, 2026-11-28"
+
 [[profiles.agy.spinner]]
 name = "footer"
 regex = '^(\? for shortcuts|esc to cancel)\s+.*·'
@@ -331,6 +336,11 @@ source = "agy 1.4.3 binary @92700592; live capture, 2026-10-20"
 name = "empty-box"
 regex = '(?m)^─{20,}\n>\s*\n─{20,}'
 source = "live capture, 2026-10-20"
+
+[[profiles.agy.input_empty]]
+name = "mode-placeholder"
+regex = '(?m)^─{20,}\n> (Auto|Review|Plan) mode: .*\(shift\+tab to cycle\)\s*\n─{20,}'
+source = "live capture of agy 1.5.18, 2026-11-28"
 
 [profiles.agy.input]
 name = "box"

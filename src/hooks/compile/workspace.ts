@@ -58,7 +58,11 @@ export function readWorkspace(raw: unknown, root: string): WorkspaceTables {
   return {
     declared,
     sharedCheckout: {
-      guard: { id: "git.shared_checkout", mode: "warn", options },
+      guard: {
+        id: "git.shared_checkout",
+        mode: options["deny_foreign_claimants"] === true ? "deny" : "warn",
+        options,
+      },
       source,
     },
   };
