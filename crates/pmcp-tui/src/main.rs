@@ -1,32 +1,38 @@
 use crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event as Term,
+    Event as Term, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use pmcp_tui::draw::draw;
 use pmcp_tui::exec::{Exec, Mailbox};
-use pmcp_tui::host::PtyHost;
+use pmcp_tui::host::{PtyHost, git_pills};
 use pmcp_tui::keys::KeymapPreset;
+use pmcp_tui::persist::{self, SavedPrefs};
 use pmcp_tui::state::{App, Event, Failure};
+use pmcp_tui::sysmon;
+use pmcp_tui::theme::{GroupBy, ThemeKind};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
                 [--keymap default|tmux] [--prefix <char>] [--auto-control-main|--no-auto-control-main]
-                [--fit-width] [--mouse|--no-mouse] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
+                [--fit-width] [--mouse|--no-mouse] [--theme dark|light|high-contrast|ansi16]
+                [--group-by status|team|runtime] [--kitty-keys] [--notify]
+                [--mailbox-config <pmcp.toml> --actor-file <file>]
 Shows the sessions a pmcp-pty host runs: main on the left, workers in the dock. --host keeps
 the sessions of one approved [host] (label pmcp.host). The socket defaults to pmcp-pty's own
 (PMCP_PTY_SOCKET, the runtime dir, on macOS a private TMPDIR dir). Ctrl-g c takes control, Ctrl-g r
-gives it back, Ctrl-g [ enters copy/search mode, Ctrl-g R fits session width, Ctrl-g M toggles mouse,
-Ctrl-g a / Alt+a opens the approval queue, Ctrl-g ? lists the keys, Ctrl-g d leaves with every session running.
-The mailbox panel runs pmcp (PMCP_BIN, else pmcp on PATH) with an observer actor.";
+gives it back, Ctrl-g [ copy mode, Ctrl-g D diff, F2/Ctrl-g i sysmon, Ctrl-g d leaves cleanly.";
 
 // How often the session list is read again; the shown session itself streams.
 const REFRESH: Duration = Duration::from_millis(1500);
+const SYSMON_REFRESH: Duration = Duration::from_millis(2000);
+const GIT_REFRESH: Duration = Duration::from_millis(10000);
 // Cap per-frame output draining so streaming bursts never starve drawing or keystrokes.
 const MAX_OUTPUT_PER_FRAME: usize = 32;
 const MAX_FRAME_DRAIN: Duration = Duration::from_millis(12);
@@ -38,7 +44,10 @@ struct Args {
     prefix: char,
     auto_control_main: bool,
     fit_width: bool,
-    mouse: bool,
+    mouse: Option<bool>,
+    theme: Option<ThemeKind>,
+    group_by: Option<GroupBy>,
+    kitty_keys: bool,
     notify: bool,
 }
 
@@ -54,7 +63,10 @@ fn parse() -> Result<Args, String> {
         .unwrap_or('g');
     let mut auto_control_main = true;
     let mut fit_width = false;
-    let mut mouse = true;
+    let mut mouse = None;
+    let mut theme = None;
+    let mut group_by = None;
+    let mut kitty_keys = false;
     let mut notify = false;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value\n{USAGE}"));
@@ -90,8 +102,11 @@ fn parse() -> Result<Args, String> {
             "--auto-control-main" => auto_control_main = true,
             "--no-auto-control-main" => auto_control_main = false,
             "--fit-width" => fit_width = true,
-            "--mouse" => mouse = true,
-            "--no-mouse" => mouse = false,
+            "--mouse" => mouse = Some(true),
+            "--no-mouse" => mouse = Some(false),
+            "--theme" => theme = Some(ThemeKind::parse(&value()?)?),
+            "--group-by" => group_by = Some(GroupBy::parse(&value()?)?),
+            "--kitty-keys" => kitty_keys = true,
             "--notify" => notify = true,
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
             "--actor-file" => actor = Some(PathBuf::from(value()?)),
@@ -128,11 +143,18 @@ fn parse() -> Result<Args, String> {
         auto_control_main,
         fit_width,
         mouse,
+        theme,
+        group_by,
+        kitty_keys,
         notify,
     })
 }
 
-fn spawn_inputs(tx: mpsc::Sender<Event>, host: Arc<PtyHost>) {
+fn spawn_inputs(
+    tx: mpsc::Sender<Event>,
+    host: Arc<PtyHost>,
+    latest_sessions: Arc<Mutex<Vec<pmcp_tui::events::SessionInfo>>>,
+) {
     let keys = tx.clone();
     std::thread::spawn(move || {
         while let Ok(e) = event::read() {
@@ -148,16 +170,51 @@ fn spawn_inputs(tx: mpsc::Sender<Event>, host: Arc<PtyHost>) {
             }
         }
     });
+    let tx_list = tx.clone();
+    let latest_w = latest_sessions.clone();
     std::thread::spawn(move || {
         loop {
             let e = match host.sessions() {
-                Ok(list) => Event::Sessions(list),
+                Ok(list) => {
+                    *latest_w.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
+                    Event::Sessions(list)
+                }
                 Err(why) => Event::Failed(Failure::new("list", "host_unreachable", why)),
             };
-            if tx.send(e).is_err() {
+            if tx_list.send(e).is_err() {
                 return;
             }
             std::thread::sleep(REFRESH);
+        }
+    });
+    let tx_sys = tx.clone();
+    let latest_s = latest_sessions.clone();
+    std::thread::spawn(move || {
+        loop {
+            let agents: Vec<(String, String, u32)> = {
+                let guard = latest_s.lock().unwrap_or_else(|e| e.into_inner());
+                guard
+                    .iter()
+                    .filter(|s| s.alive)
+                    .filter_map(|s| s.pid.map(|p| (s.id.clone(), s.name.clone(), p)))
+                    .collect()
+            };
+            if tx_sys.send(Event::SystemStats(sysmon::sample(&agents))).is_err() {
+                return;
+            }
+            std::thread::sleep(SYSMON_REFRESH);
+        }
+    });
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(GIT_REFRESH);
+            let snap = latest_sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if snap.is_empty() {
+                continue;
+            }
+            if tx.send(Event::GitPills(git_pills(&snap))).is_err() {
+                return;
+            }
         }
     });
 }
@@ -165,18 +222,42 @@ fn spawn_inputs(tx: mpsc::Sender<Event>, host: Arc<PtyHost>) {
 fn run(args: Args) -> Result<(), String> {
     let host = Arc::new(args.host);
     let (tx, rx) = mpsc::channel::<Event>();
-    spawn_inputs(tx.clone(), host.clone());
+    let latest = Arc::new(Mutex::new(Vec::new()));
+    spawn_inputs(tx.clone(), host.clone(), latest);
+    let prefs = persist::load();
+    let use_mouse = args.mouse.or(prefs.mouse_enabled).unwrap_or(true);
     let mut terminal = ratatui::init();
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
-    if args.mouse {
+    if use_mouse {
         let _ = crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+    }
+    if args.kitty_keys {
+        let _ = crossterm::execute!(
+            std::io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        );
     }
     let size = terminal.size().map_err(|e| e.to_string())?;
     let mut app = App::new(size.width, size.height);
     app.configure_keys(args.keymap, args.prefix);
     app.auto_control_main = args.auto_control_main;
     app.fit_width = args.fit_width;
-    app.mouse_enabled = args.mouse;
+    app.mouse_enabled = use_mouse;
+    app.layout.dock_cols = prefs.dock_cols;
+    if let Some(pct) = prefs.split_pct {
+        app.layout.split_pct = pct;
+    }
+    if let Some(col) = prefs.dock_idle_collapsed {
+        app.dock_idle_collapsed = col;
+    }
+    app.theme = args
+        .theme
+        .or_else(|| prefs.theme.as_deref().and_then(|s| ThemeKind::parse(s).ok()))
+        .unwrap_or(ThemeKind::Dark);
+    app.group_by = args
+        .group_by
+        .or_else(|| prefs.group_by.as_deref().and_then(|s| GroupBy::parse(s).ok()))
+        .unwrap_or(GroupBy::Status);
     app.notify_on_dialog = args.notify;
     app.mailbox_configured = args.mailbox.is_some();
     let mut exec = Exec::new(host.clone(), tx, args.mailbox.map(Arc::new));
@@ -240,6 +321,17 @@ fn run(args: Args) -> Result<(), String> {
     // that is gone; a crash leaves it to lapse with its 30 s lifetime.
     if let (Some(token), Some(id)) = (app.held_token(), app.target.clone()) {
         host.call(json!({ "op": "lease", "id": id, "current": token, "release": true }));
+    }
+    persist::save(&SavedPrefs {
+        dock_cols: app.layout.dock_cols,
+        split_pct: Some(app.layout.split_pct),
+        dock_idle_collapsed: Some(app.dock_idle_collapsed),
+        theme: Some(app.theme.label().into()),
+        group_by: Some(app.group_by.label().into()),
+        mouse_enabled: Some(app.mouse_enabled),
+    });
+    if args.kitty_keys {
+        let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
     }
     let _ = crossterm::execute!(
         std::io::stdout(),

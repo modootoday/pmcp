@@ -111,6 +111,46 @@ impl App {
                 self.mouse_enabled = !self.mouse_enabled;
                 vec![Effect::SetMouse(self.mouse_enabled)]
             }
+            Action::GitDiff => {
+                if self.panel == Panel::GitDiff {
+                    self.panel = Panel::Native;
+                    return Vec::new();
+                }
+                let Some(info) = self.target_info().cloned() else {
+                    return self.fail("diff", "target_unavailable", "No session is shown.");
+                };
+                let Some(cwd) = info.cwd.filter(|c| !c.is_empty()) else {
+                    return self.fail(
+                        "diff",
+                        "cwd_unavailable",
+                        "No working directory recorded for this session.",
+                    );
+                };
+                vec![Effect::ReadGitDiff { id: info.id, cwd }]
+            }
+            Action::SystemMonitor => {
+                self.panel = if self.panel == Panel::SystemMonitor {
+                    Panel::Native
+                } else {
+                    self.sysmon_selected = 0;
+                    Panel::SystemMonitor
+                };
+                Vec::new()
+            }
+            Action::ToggleIdleBucket => {
+                self.dock_idle_collapsed = !self.dock_idle_collapsed;
+                Vec::new()
+            }
+            Action::CycleGroupBy => {
+                self.group_by = self.group_by.next();
+                self.notice = Some(format!("Dock group: {}", self.group_by.label()));
+                Vec::new()
+            }
+            Action::CycleTheme => {
+                self.theme = self.theme.next();
+                self.notice = Some(format!("Theme: {}", self.theme.label()));
+                Vec::new()
+            }
             Action::Control => self.acquire(),
             Action::Release => self.begin_release(None),
             leaving => match self.phase {

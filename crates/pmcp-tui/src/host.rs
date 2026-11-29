@@ -3,9 +3,9 @@ use pmcp_pty::UnixStream;
 use pmcp_pty::client::{attach_stream, request};
 use pmcp_pty::proto::{AttachReq, Request};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 // The pmcp-pty side of the workspace: which sessions exist, and one attach stream per shown
@@ -16,6 +16,65 @@ pub struct PtyHost {
     pub labels: BTreeMap<String, String>,
     // The main session by id or name; otherwise one labelled pmcp.role=main, else the first.
     pub main: Option<String>,
+}
+
+fn is_generic_slot_name(name: &str) -> bool {
+    name.starts_with('s')
+        && name.len() > 1
+        && name[1..].chars().all(|c| c.is_ascii_digit())
+}
+
+fn display_name(raw_name: &str, cwd: Option<&str>, id: &str) -> String {
+    let trimmed = raw_name.trim();
+    if !trimmed.is_empty() && !is_generic_slot_name(trimmed) {
+        return trimmed.to_string();
+    }
+    if let Some(base) = cwd
+        .and_then(|p| Path::new(p).file_name())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+    {
+        return base.to_string();
+    }
+    if !trimmed.is_empty() {
+        trimmed.to_string()
+    } else {
+        id.to_string()
+    }
+}
+
+pub fn git_pills(sessions: &[SessionInfo]) -> HashMap<String, String> {
+    let mut by_cwd: HashMap<String, String> = HashMap::new();
+    let mut out = HashMap::new();
+    for s in sessions {
+        let Some(cwd) = s.cwd.as_deref().filter(|p| !p.is_empty()) else {
+            continue;
+        };
+        let pill = by_cwd.entry(cwd.to_string()).or_insert_with(|| {
+            let cmd = std::process::Command::new("git")
+                .args(["-C", cwd, "status", "--porcelain"])
+                .stdin(std::process::Stdio::null())
+                .output();
+            match cmd {
+                Ok(o) if o.status.success() => {
+                    let count = String::from_utf8_lossy(&o.stdout)
+                        .lines()
+                        .filter(|l| !l.trim().is_empty())
+                        .count();
+                    if count == 0 {
+                        "clean".to_string()
+                    } else {
+                        format!("M{count}")
+                    }
+                }
+                _ => String::new(),
+            }
+        });
+        if !pill.is_empty() {
+            out.insert(s.id.clone(), pill.clone());
+        }
+    }
+    out
 }
 
 fn text(v: &Value, key: &str) -> String {
@@ -34,12 +93,12 @@ impl PtyHost {
         let mut out = Vec::new();
         for s in &rows {
             let id = text(s, "id");
-            // A session that exits between list and observe is simply left out this round.
+            // Request 1 tail line in the same RPC to feed the Dock 1-line activity summary.
             let Ok(o) = request(
                 &self.socket,
                 &Request::Observe {
                     id: id.clone(),
-                    lines: Some(0),
+                    lines: Some(1),
                 },
             ) else {
                 continue;
@@ -64,10 +123,20 @@ impl PtyHost {
                     .filter_map(|v| v.as_str().map(String::from))
                     .collect();
             }
+            let cwd = o["cwd"]
+                .as_str()
+                .or_else(|| s["cwd"].as_str())
+                .map(String::from);
+            let raw_name = text(s, "name");
+            let last_activity = o["tail_lines"]
+                .as_array()
+                .and_then(|arr| arr.last())
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from);
             out.push(SessionInfo {
-                name: Some(text(s, "name"))
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or_else(|| id.clone()),
+                name: display_name(&raw_name, cwd.as_deref(), &id),
                 runtime: text(&o, "runtime"),
                 status,
                 alive: o["alive"] == true,
@@ -78,6 +147,12 @@ impl PtyHost {
                 dialog_kind: o["dialog_kind"].as_str().map(String::from),
                 dialog_lines,
                 state_since: o["state_since"].as_u64().unwrap_or(0),
+                cwd,
+                pid: o["pid"].as_u64().map(|n| n as u32),
+                idle_ms: o["idle_ms"].as_u64().unwrap_or(0),
+                last_activity,
+                group: s["labels"]["pmcp.group"].as_str().map(String::from),
+                git_pill: None,
                 id,
             });
         }

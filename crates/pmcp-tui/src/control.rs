@@ -107,12 +107,11 @@ impl App {
                     effects.extend(self.acquire());
                     return effects;
                 }
-                let target = self.target.clone();
-                let mut effects = self.retarget(target);
                 if let Some(a) = self.pending.take() {
-                    effects.extend(self.run(a));
+                    return self.run(a);
                 }
-                effects
+                let target = self.target.clone();
+                self.retarget(target)
             }
             Event::ReleaseFailed(f) => {
                 self.failure = Some(f);

@@ -15,7 +15,7 @@ impl Daemon {
         let items: Vec<Value> = sessions
             .iter()
             .filter(|s| want.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
-            .map(|s| json!({ "id": s.id, "name": s.name, "argv": s.argv, "profile": s.profile.name, "pid": s.pid, "alive": s.term().exit.is_none(), "labels": s.labels }))
+            .map(|s| json!({ "id": s.id, "name": s.name, "cwd": s.cwd, "argv": s.argv, "profile": s.profile.name, "pid": s.pid, "alive": s.term().exit.is_none(), "labels": s.labels }))
             .collect();
         json!({ "ok": true, "instance": self.instance, "sessions": items })
     }

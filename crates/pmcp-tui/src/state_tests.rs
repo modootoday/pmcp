@@ -1,5 +1,8 @@
 use crate::draw::draw;
 use crate::state::{App, Effect, Event, Panel, SessionInfo};
+use crate::summary::{dock_styled_lines, is_stalled};
+use crate::sysmon::{AgentProcStats, SystemSnapshot};
+use crate::theme::{GroupBy, ThemeKind};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -14,10 +17,7 @@ pub(crate) fn session(id: &str, main: bool, alive: bool) -> SessionInfo {
         cols: 30,
         rows: 6,
         main,
-        screen_hash: String::new(),
-        dialog_kind: None,
-        dialog_lines: Vec::new(),
-        state_since: 0,
+        ..Default::default()
     }
 }
 
@@ -415,4 +415,97 @@ fn palette_spawn_swap_lifecycle_and_interactive_mailbox_flow() {
             text: "ok".into(),
         }]
     );
+}
+
+#[test]
+fn m7_m8_m9_cockpit_stall_collapse_cycles_diff_and_sysmon() {
+    let mut app = App::new(140, 40);
+    let mut main_s = session("m", true, true);
+    main_s.status = "idle".into();
+    main_s.cwd = Some("/tmp/repo".into());
+    let mut stalled_s = session("w1", false, true);
+    stalled_s.status = "busy".into();
+    stalled_s.idle_ms = 301_000;
+    let mut idle_s = session("w2", false, true);
+    idle_s.status = "idle".into();
+
+    assert!(!is_stalled(&main_s));
+    assert!(is_stalled(&stalled_s));
+
+    app.update(Event::Sessions(vec![main_s, stalled_s, idle_s]));
+
+    let text_before: String = dock_styled_lines(&app, 0, 20)
+        .into_iter()
+        .map(|l| {
+            l.spans
+                .into_iter()
+                .map(|s| s.content.into_owned())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text_before.contains("[STALL]"));
+    assert!(text_before.contains("n-w2"));
+
+    keys(&mut app, "^I");
+    assert!(app.dock_idle_collapsed);
+    let text_collapsed: String = dock_styled_lines(&app, 0, 20)
+        .into_iter()
+        .map(|l| {
+            l.spans
+                .into_iter()
+                .map(|s| s.content.into_owned())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(text_collapsed.contains("IDLE (1)"));
+    assert!(!text_collapsed.contains("n-w2"));
+
+    assert_eq!(app.group_by, GroupBy::Status);
+    keys(&mut app, "^G");
+    assert_eq!(app.group_by, GroupBy::Team);
+    keys(&mut app, "^G");
+    assert_eq!(app.group_by, GroupBy::Runtime);
+
+    assert_eq!(app.theme, ThemeKind::Dark);
+    keys(&mut app, "^T");
+    assert_eq!(app.theme, ThemeKind::Light);
+
+    let diff_eff = keys(&mut app, "^D");
+    assert!(matches!(diff_eff.as_slice(), [Effect::ReadGitDiff { .. }]));
+    app.update(Event::GitDiff {
+        id: "m".into(),
+        lines: vec!["diff --git a/x b/x".into()],
+    });
+    assert_eq!(app.panel, Panel::GitDiff);
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('q'),
+        KeyModifiers::NONE,
+    )));
+    assert_eq!(app.panel, Panel::Native);
+
+    app.update(Event::Key(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)));
+    assert_eq!(app.panel, Panel::SystemMonitor);
+    app.update(Event::SystemStats(SystemSnapshot {
+        cpu_pct: 42,
+        mem_used_mb: 1024,
+        mem_total_mb: 4096,
+        cgroup_used_mb: None,
+        cgroup_limit_mb: None,
+        agents: vec![AgentProcStats {
+            id: "w1".into(),
+            name: "n-w1".into(),
+            pid: 1234,
+            rss_mb: 128,
+            child_count: 1,
+        }],
+    }));
+    let eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    assert_eq!(app.panel, Panel::Native);
+    assert_eq!(app.target.as_deref(), Some("w1"));
+    assert!(eff.iter().any(|e| matches!(e, Effect::Attach { id, .. } if id == "w1")));
+
+    keys(&mut app, "^i");
+    assert_eq!(app.panel, Panel::SystemMonitor);
 }

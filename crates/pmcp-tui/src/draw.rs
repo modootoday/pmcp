@@ -4,6 +4,8 @@ use crate::layout::{LayoutKind, Mode, plan_with};
 use crate::screen::ScreenView;
 use crate::state::{App, Panel, Phase};
 use crate::summary::{coordination_lines, dock_lines, dock_styled_lines, status_line};
+use crate::sysmon::render_lines as sysmon_lines;
+use crate::theme::palette;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -27,15 +29,16 @@ fn lines(text: Vec<String>, area: Rect) -> Paragraph<'static> {
 }
 
 fn border_style(app: &App) -> Style {
+    let pal = palette(app.theme);
     if app.phase == Phase::Controlled {
-        Style::default().fg(Color::Green)
+        pal.controlled
     } else if app
         .target_info()
         .is_some_and(|s| s.alive && s.status == "dialog")
     {
-        Style::default().fg(Color::Yellow)
+        pal.dialog
     } else {
-        Style::default().fg(Color::DarkGray)
+        pal.border
     }
 }
 
@@ -107,6 +110,29 @@ pub fn draw(frame: &mut Frame, app: &App) {
         && let Some(lc) = &app.lifecycle_modal
     {
         frame.render_widget(Paragraph::new(lc.render_lines()), overlay_rect);
+    } else if app.panel == Panel::GitDiff {
+        let diff_rows: Vec<Line> = app
+            .git_diff
+            .iter()
+            .skip(app.git_diff_top)
+            .take(overlay_rect.height as usize)
+            .map(|l| {
+                let st = if l.starts_with('+') && !l.starts_with("+++") {
+                    Style::default().fg(Color::Green)
+                } else if l.starts_with('-') && !l.starts_with("---") {
+                    Style::default().fg(Color::Red)
+                } else if l.starts_with("@@") {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default()
+                };
+                Line::from(ratatui::text::Span::styled(l.clone(), st))
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(diff_rows), overlay_rect);
+    } else if app.panel == Panel::SystemMonitor {
+        let rows = sysmon_lines(app.sysmon.as_ref(), &app.sysmon_history, app.sysmon_selected);
+        frame.render_widget(lines(rows, overlay_rect), overlay_rect);
     } else if app.panel == Panel::History {
         let page = app.history.iter().skip(app.history_top).cloned().collect();
         frame.render_widget(lines(page, overlay_rect), overlay_rect);

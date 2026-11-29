@@ -1,7 +1,8 @@
 use crossterm::event::{KeyEvent, MouseEvent};
+use std::collections::HashMap;
 
 // What flows into the state machine and what it asks for in return.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionInfo {
     pub id: String,
     pub name: String,
@@ -15,6 +16,12 @@ pub struct SessionInfo {
     pub dialog_kind: Option<String>,
     pub dialog_lines: Vec<String>,
     pub state_since: u64,
+    pub cwd: Option<String>,
+    pub pid: Option<u32>,
+    pub idle_ms: u64,
+    pub last_activity: Option<String>,
+    pub group: Option<String>,
+    pub git_pill: Option<String>,
 }
 
 // The tmux workspace's control phases; only Controlled lets keys reach the session.
@@ -41,6 +48,8 @@ pub enum Panel {
     SwapModal,
     SpawnModal,
     LifecycleMenu,
+    GitDiff,
+    SystemMonitor,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,6 +90,9 @@ pub enum Event {
     QuickAnswerDone { id: String },
     QuickAnswerStale { id: String },
     OpNotice(String),
+    GitDiff { id: String, lines: Vec<String> },
+    GitPills(HashMap<String, String>),
+    SystemStats(crate::sysmon::SystemSnapshot),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -142,6 +154,10 @@ pub enum Effect {
     Lifecycle {
         id: String,
         op: String,
+    },
+    ReadGitDiff {
+        id: String,
+        cwd: String,
     },
     QuickAnswer {
         id: String,

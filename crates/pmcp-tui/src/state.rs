@@ -8,7 +8,9 @@ use crate::modals::{
     SpawnOutcome, SwapModal, SwapOutcome,
 };
 use crate::screen;
-use std::collections::BTreeSet;
+use crate::sysmon::{SparklineHistory, SystemSnapshot};
+use crate::theme::{GroupBy, ThemeKind};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 
 // The whole workspace as data: events in, effects out. The terminal, pmcp-pty and the pmcp CLI
 // are reached only through effects, so tests drive every transition without either.
@@ -57,6 +59,16 @@ pub struct App {
     pub spawn_modal: Option<SpawnModal>,
     pub lifecycle_modal: Option<LifecycleModal>,
     pub notice: Option<String>,
+    pub theme: ThemeKind,
+    pub group_by: GroupBy,
+    pub dock_idle_collapsed: bool,
+    pub git_pills: HashMap<String, String>,
+    pub git_diff: Vec<String>,
+    pub git_diff_top: usize,
+    pub sysmon: Option<SystemSnapshot>,
+    pub sysmon_history: SparklineHistory,
+    pub sysmon_selected: usize,
+    pub event_ticker: VecDeque<String>,
     pub keys: Keys,
     pub(crate) attached: Option<Attached>,
     pub(crate) serial: u64,
@@ -103,6 +115,16 @@ impl App {
             spawn_modal: None,
             lifecycle_modal: None,
             notice: None,
+            theme: ThemeKind::Dark,
+            group_by: GroupBy::Status,
+            dock_idle_collapsed: false,
+            git_pills: HashMap::new(),
+            git_diff: Vec::new(),
+            git_diff_top: 0,
+            sysmon: None,
+            sysmon_history: SparklineHistory::default(),
+            sysmon_selected: 0,
+            event_ticker: VecDeque::new(),
             keys: Keys::default(),
             attached: None,
             serial: 0,
@@ -231,6 +253,10 @@ impl App {
                 Outcome::Forward(k) if self.panel == Panel::LifecycleMenu => {
                     self.lifecycle_modal_key(k)
                 }
+                Outcome::Forward(k) if self.panel == Panel::GitDiff => self.git_diff_key(k),
+                Outcome::Forward(k) if self.panel == Panel::SystemMonitor => {
+                    self.sysmon_key(k)
+                }
                 Outcome::Forward(k) if matches!(self.panel, Panel::History | Panel::Mailbox) => {
                     self.panel_key(k)
                 }
@@ -311,7 +337,29 @@ impl App {
             }
             Event::OpNotice(msg) => {
                 self.failure = None;
+                self.push_ticker(msg.clone());
                 self.notice = Some(msg);
+                Vec::new()
+            }
+            Event::GitDiff { id, lines } => {
+                self.git_diff = lines;
+                self.git_diff_top = 0;
+                self.panel = Panel::GitDiff;
+                self.push_ticker(format!("diff loaded for {}", crate::summary::safe(&id)));
+                Vec::new()
+            }
+            Event::GitPills(pills) => {
+                self.git_pills = pills;
+                for s in &mut self.sessions {
+                    if let Some(p) = self.git_pills.get(&s.id) {
+                        s.git_pill = Some(p.clone());
+                    }
+                }
+                Vec::new()
+            }
+            Event::SystemStats(snap) => {
+                self.sysmon_history.push(&snap);
+                self.sysmon = Some(snap);
                 Vec::new()
             }
             other => self.control_event(other),
@@ -332,8 +380,20 @@ impl App {
         {
             effects.push(Effect::Bell);
         }
+        for s in &list {
+            if s.alive && s.status == "dialog" && !self.prev_dialogs.contains(&s.id) {
+                self.push_ticker(format!("dialog: {} ({})", s.name, s.runtime));
+            }
+        }
         self.prev_dialogs = current_dialogs;
         self.sessions = list;
+        for s in &mut self.sessions {
+            if s.git_pill.is_none()
+                && let Some(p) = self.git_pills.get(&s.id)
+            {
+                s.git_pill = Some(p.clone());
+            }
+        }
         if self.phase != Phase::ReadOnly {
             effects.extend(self.renew_tick());
             effects.extend(self.sync_extra_slots());
@@ -850,6 +910,63 @@ impl App {
             }
             _ => Vec::new(),
         }
+    }
+
+    pub(crate) fn push_ticker(&mut self, msg: String) {
+        if self.event_ticker.len() >= 32 {
+            self.event_ticker.pop_front();
+        }
+        self.event_ticker.push_back(msg);
+    }
+
+    fn git_diff_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        use crossterm::event::KeyCode;
+        let page = self.pane().map_or(20, |(_, r)| r as usize).max(1);
+        let last = self.git_diff.len().saturating_sub(page);
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.panel = Panel::Native,
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.git_diff_top = self.git_diff_top.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.git_diff_top = (self.git_diff_top + 1).min(last);
+            }
+            KeyCode::PageUp => self.git_diff_top = self.git_diff_top.saturating_sub(page),
+            KeyCode::PageDown => self.git_diff_top = (self.git_diff_top + page).min(last),
+            KeyCode::Home | KeyCode::Char('g') => self.git_diff_top = 0,
+            KeyCode::End | KeyCode::Char('G') => self.git_diff_top = last,
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    fn sysmon_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
+        use crossterm::event::KeyCode;
+        let count = self.sysmon.as_ref().map_or(0, |s| s.agents.len());
+        match k.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.panel = Panel::Native,
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.sysmon_selected = self.sysmon_selected.saturating_sub(1);
+            }
+            KeyCode::Down | KeyCode::Char('j') if count > 0 => {
+                self.sysmon_selected = (self.sysmon_selected + 1).min(count - 1);
+            }
+            KeyCode::Enter => {
+                if let Some(id) = self
+                    .sysmon
+                    .as_ref()
+                    .and_then(|s| s.agents.get(self.sysmon_selected))
+                    .map(|a| a.id.clone())
+                {
+                    self.panel = Panel::Native;
+                    let mut effects = self.retarget(Some(id));
+                    effects.extend(self.sync_extra_slots());
+                    return effects;
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
     }
 }
 

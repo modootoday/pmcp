@@ -17,8 +17,11 @@ pub mod layout;
 pub mod mailbox_panel;
 pub mod modals;
 mod panels;
+pub mod persist;
 pub mod screen;
 pub mod state;
 #[cfg(test)]
 mod state_tests;
 pub mod summary;
+pub mod sysmon;
+pub mod theme;

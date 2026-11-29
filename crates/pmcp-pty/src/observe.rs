@@ -75,7 +75,7 @@ pub fn observe(s: &Session, instance: &str, lines: Option<usize>) -> Value {
         None => None,
     };
     json!({
-        "ok": true, "id": s.id, "name": s.name, "status": snap.status, "dialog": dialog,
+        "ok": true, "id": s.id, "name": s.name, "cwd": s.cwd, "status": snap.status, "dialog": dialog,
         "input": s.profile.draft(&rows.join("\n"), &t.typed_text()),
         "tail_lines": tail_lines(&s.profile, &rows, lines.unwrap_or(DEFAULT_LINES)),
         "runtime": s.profile.name, "version": t.version, "profile_version": s.profile.version,

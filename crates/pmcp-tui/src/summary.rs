@@ -1,9 +1,15 @@
 use crate::approval::pending_dialogs;
 use crate::keys::HELP;
 use crate::layout::LayoutKind;
-use crate::state::{App, Panel, Phase};
-use ratatui::style::{Color, Modifier, Style};
+use crate::state::{App, Panel, Phase, SessionInfo};
+use crate::theme::{GroupBy, palette};
 use ratatui::text::{Line, Span};
+
+const STALL_MS: u64 = 5 * 60 * 1000;
+
+pub fn is_stalled(s: &SessionInfo) -> bool {
+    s.alive && matches!(s.status.as_str(), "busy" | "working") && s.idle_ms >= STALL_MS
+}
 
 // Text for the dock, coordination and status rows, worded like the tmux workspace's panels.
 pub fn safe(value: &str) -> String {
@@ -72,18 +78,44 @@ pub fn dock_lines(app: &App) -> Vec<String> {
 }
 
 pub fn dock_styled_lines(app: &App, now_ms: u64, max_rows: usize) -> Vec<Line<'static>> {
+    let pal = palette(app.theme);
     let dialogs = pending_dialogs(app).len();
     let workers = app.workers();
     let alive = workers.iter().filter(|w| w.alive).count();
-    let total = workers.len();
+    let idle_total = workers
+        .iter()
+        .filter(|w| w.alive && w.status == "idle")
+        .count();
+    let visible: Vec<&SessionInfo> = workers
+        .iter()
+        .copied()
+        .filter(|w| {
+            !(app.dock_idle_collapsed
+                && app.group_by == GroupBy::Status
+                && w.alive
+                && w.status == "idle"
+                && app.target.as_ref() != Some(&w.id))
+        })
+        .collect();
+    let total = visible.len();
     let filter_tag = if app.dock_active_only {
         " [ACTIVE]"
+    } else if app.group_by != GroupBy::Status {
+        match app.group_by {
+            GroupBy::Team => " [TEAM]",
+            GroupBy::Runtime => " [RT]",
+            GroupBy::Status => "",
+        }
     } else {
         ""
     };
-    let footer_rows = 6;
+    let footer_rows = if app.dock_idle_collapsed && idle_total > 0 {
+        7
+    } else {
+        6
+    };
     let list_cap = max_rows.saturating_sub(1 + footer_rows).max(1);
-    let sel = workers
+    let sel = visible
         .iter()
         .position(|w| app.target.as_ref() == Some(&w.id))
         .unwrap_or(0);
@@ -107,42 +139,50 @@ pub fn dock_styled_lines(app: &App, now_ms: u64, max_rows: usize) -> Vec<Line<'s
     } else {
         "WORKERS / observe only".to_string()
     };
-    let mut lines = vec![Line::from(Span::styled(
-        header,
-        Style::default().add_modifier(Modifier::BOLD),
-    ))];
-    for (offset, w) in workers[start..end].iter().enumerate() {
+    let mut lines = vec![Line::from(Span::styled(header, pal.header))];
+    for (offset, w) in visible[start..end].iter().enumerate() {
         let i = start + offset;
         let shown = if app.target.as_ref() == Some(&w.id) {
             ">"
-        } else if w.alive && w.status == "dialog" {
+        } else if w.alive && (w.status == "dialog" || is_stalled(w)) {
             "!"
         } else {
             " "
         };
         let (badge, style) = if !w.alive {
-            (
-                "[DEAD]",
-                Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
-            )
+            ("[DEAD]", pal.dead)
+        } else if w.status == "dialog" {
+            ("[DIALOG]", pal.dialog)
+        } else if is_stalled(w) {
+            ("[STALL]", pal.stall)
         } else {
             match w.status.as_str() {
-                "dialog" => (
-                    "[DIALOG]",
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                "busy" | "starting" | "working" => ("[BUSY]", Style::default().fg(Color::Cyan)),
-                "idle" => ("[IDLE]", Style::default().fg(Color::Green)),
-                _ => ("[OTHER]", Style::default().fg(Color::Gray)),
+                "busy" | "starting" | "working" => ("[BUSY]", pal.busy),
+                "idle" => ("[IDLE]", pal.idle),
+                _ => ("[OTHER]", pal.muted),
             }
         };
         let age = age_label(w.state_since, now_ms);
+        let pill = w
+            .git_pill
+            .as_deref()
+            .filter(|p| *p != "clean" && !p.is_empty())
+            .map(|p| format!(" [{p}]"))
+            .unwrap_or_default();
+        let act = w
+            .last_activity
+            .as_deref()
+            .filter(|_| matches!(w.status.as_str(), "busy" | "working"))
+            .map(|a| {
+                let s = safe(a);
+                let cut: String = s.chars().take(16).collect();
+                format!(" {cut}")
+            })
+            .unwrap_or_default();
         let suffix = if age.is_empty() {
-            String::new()
+            format!("{pill}{act}")
         } else {
-            format!(" {age}")
+            format!(" {age}{pill}{act}")
         };
         let prefix = format!(
             "{shown}{}. {} {} ",
@@ -156,18 +196,21 @@ pub fn dock_styled_lines(app: &App, now_ms: u64, max_rows: usize) -> Vec<Line<'s
             Span::raw(suffix),
         ]));
     }
+    if app.dock_idle_collapsed && idle_total > 0 {
+        lines.push(Line::from(Span::styled(
+            format!("  + IDLE ({idle_total}) [Ctrl-g I]"),
+            pal.muted,
+        )));
+    }
     lines.push(Line::from(""));
     for hint in [
-        "Alt+a / Ctrl-g a: approvals",
+        "Alt+a/p | Ctrl-g s/n/x/D",
         "Alt+Up/Dn/Pg: dock | ;: last",
         "Ctrl-g v/-: split | z: zoom",
-        "Ctrl-g f: 2x2 wall | u: active",
-        "Ctrl-g d: detach | ?: keys",
+        "Ctrl-g I/G/T: view | F2: sys",
+        "Ctrl-g d/q: detach | ?: keys",
     ] {
-        lines.push(Line::from(Span::styled(
-            hint,
-            Style::default().fg(Color::DarkGray),
-        )));
+        lines.push(Line::from(Span::styled(hint, pal.muted)));
     }
     lines
 }
@@ -203,24 +246,56 @@ pub fn coordination_lines(app: &App) -> Vec<String> {
     let alive = app.sessions.iter().filter(|s| s.alive).count();
     let dead = app.sessions.len().saturating_sub(alive);
     let dialogs = pending_dialogs(app).len();
+    let stalled = app.sessions.iter().filter(|s| is_stalled(s)).count();
     let busy = app
         .sessions
         .iter()
         .filter(|s| s.alive && matches!(s.status.as_str(), "busy" | "starting" | "working"))
         .count();
     let idle = alive.saturating_sub(dialogs + busy);
-    let status_row = match &app.notice {
-        Some(msg) => safe(msg),
-        None => "No automatic wake or input replay from this view.".into(),
+    let mut rt_counts = std::collections::BTreeMap::new();
+    for s in app.sessions.iter().filter(|s| s.alive) {
+        *rt_counts.entry(s.runtime.as_str()).or_insert(0usize) += 1;
+    }
+    let mix = rt_counts
+        .into_iter()
+        .map(|(k, v)| format!("{v} {k}"))
+        .collect::<Vec<_>>()
+        .join("·");
+    let ram = app
+        .sysmon
+        .as_ref()
+        .map(|m| {
+            format!(
+                " | RAM {:.1}/{:.1}G",
+                m.mem_used_mb as f64 / 1024.0,
+                m.mem_total_mb as f64 / 1024.0
+            )
+        })
+        .unwrap_or_default();
+    let mix_tag = if mix.is_empty() {
+        String::new()
+    } else {
+        format!(" | {mix}")
     };
+    let status_row = match (&app.notice, app.event_ticker.back()) {
+        (Some(msg), _) => safe(msg),
+        (None, Some(evt)) => format!("EVENT: {}", safe(evt)),
+        (None, None) => "No automatic wake or input replay from this view.".into(),
+    };
+    let target_pill = app
+        .target_info()
+        .and_then(|s| s.git_pill.as_deref())
+        .map(|p| format!(" [{p}]"))
+        .unwrap_or_default();
     vec![
-        target,
+        format!("{target}{target_pill}"),
         format!(
-            "FLEET: {alive}/{} alive | DIALOG: {dialogs} | BUSY: {busy} | IDLE: {idle} | DEAD: {dead}",
+            "FLEET: {alive}/{} | DIALOG: {dialogs} | BUSY: {busy} | STALL: {stalled} | IDLE: {idle} | DEAD: {dead}{ram}{mix_tag}",
             app.sessions.len()
         ),
         status_row,
-        "HINT: Ctrl-g p Palette | Ctrl-g s Swap | Ctrl-g n Spawn | Ctrl-g x Ops | Ctrl-g d Detach | Ctrl-g ? Keys".into(),
+        "HINT: Ctrl-g p Palette | s Swap | n Spawn | x Ops | D Diff | F2 SysMon | d Detach".into(),
     ]
 }
 

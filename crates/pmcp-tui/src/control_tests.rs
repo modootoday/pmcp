@@ -97,14 +97,7 @@ fn leaving_gives_control_back_first_and_then_runs_the_action() {
     assert_eq!(app.phase, Phase::Releasing);
     assert!(keys(&mut app, "x").is_empty());
     let after = app.update(Event::Released);
-    assert_eq!(
-        after,
-        vec![
-            attach("m", 3),
-            Effect::Detach { serial: 3 },
-            attach("w1", 4)
-        ]
-    );
+    assert_eq!(after, vec![attach("w1", 3)]);
     assert_eq!((app.phase, app.held_token()), (Phase::ReadOnly, None));
 }
 

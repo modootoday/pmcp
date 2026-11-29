@@ -63,6 +63,11 @@ impl PaletteModal {
             (Action::SpawnModal, "action: Spawn New Worker (Ctrl-g n)"),
             (Action::SwapModal, "action: Swap Provider (Ctrl-g s)"),
             (Action::LifecycleMenu, "action: Worker Lifecycle Menu (Ctrl-g x)"),
+            (Action::GitDiff, "action: Inline Git Diff Review (Ctrl-g D)"),
+            (Action::SystemMonitor, "action: System & Fleet Monitor (F2 / Ctrl-g i)"),
+            (Action::ToggleIdleBucket, "action: Toggle IDLE Dock Bucket (Ctrl-g I)"),
+            (Action::CycleGroupBy, "action: Cycle Dock Grouping status/team/runtime (Ctrl-g G)"),
+            (Action::CycleTheme, "action: Cycle Theme (Ctrl-g T)"),
             (Action::Mailbox, "action: Interactive Mailbox (Ctrl-g b)"),
             (Action::FitWidth, "action: Fit Session Width to Pane (Ctrl-g R)"),
             (Action::ToggleMouse, "action: Toggle Mouse Capture (Ctrl-g t)"),
@@ -563,10 +568,7 @@ mod tests {
             cols: 80,
             rows: 24,
             main,
-            screen_hash: String::new(),
-            dialog_kind: None,
-            dialog_lines: Vec::new(),
-            state_since: 0,
+            ..Default::default()
         }
     }
 

@@ -47,6 +47,11 @@ pub enum Action {
     FitWidth,
     CopyMode,
     ToggleMouse,
+    GitDiff,
+    SystemMonitor,
+    ToggleIdleBucket,
+    CycleGroupBy,
+    CycleTheme,
     Resize(ResizeDir),
     ToggleLock,
     Detach,
@@ -101,6 +106,9 @@ impl Keys {
         }
         if k.code == KeyCode::F(1) && k.modifiers.is_empty() {
             return Some(Action::Help);
+        }
+        if k.code == KeyCode::F(2) && k.modifiers.is_empty() {
+            return Some(Action::SystemMonitor);
         }
         if !k.modifiers.contains(KeyModifiers::ALT) || k.modifiers.contains(KeyModifiers::CONTROL) {
             return None;
@@ -166,6 +174,11 @@ impl Keys {
                 'h' => Action::History,
                 'b' => Action::Mailbox,
                 'g' => Action::Management,
+                'D' => Action::GitDiff,
+                'i' => Action::SystemMonitor,
+                'I' => Action::ToggleIdleBucket,
+                'G' => Action::CycleGroupBy,
+                'T' => Action::CycleTheme,
                 'a' => Action::ApprovalQueue,
                 'j' => Action::JumpDialog,
                 'v' => Action::SplitVertical,
@@ -205,7 +218,8 @@ pub const HELP_LINES: &[&str] = &[
     "Control:     Ctrl-g c acquire input control | Ctrl-g r release control",
     "Layout:      Ctrl-g v vertical split | Ctrl-g - horizontal split | Ctrl-g z zoom | Ctrl-g f 2x2 wall",
     "Resize:      Ctrl-g Arrows / H J K L / Alt+Shift+Arrows resize dock or split ratio",
-    "Panels:      Ctrl-g p palette | Ctrl-g s swap | Ctrl-g n spawn | Ctrl-g x lifecycle | Ctrl-g h/b/g",
+    "Panels:      Ctrl-g p palette | Ctrl-g s swap | Ctrl-g n spawn | Ctrl-g x ops | Ctrl-g D diff | F2 / i sysmon",
+    "Display:     Ctrl-g I toggle IDLE | Ctrl-g G group | Ctrl-g T theme | Ctrl-g h/b/g history/mailbox/mgr",
     "System:      Ctrl-g l toggle Alt+ Lock | Ctrl-g d detach | Ctrl-g ! dismiss | Ctrl-g Ctrl-g literal",
 ];
 

@@ -205,6 +205,7 @@ impl Exec {
                     model,
                 } => swap_provider(&host, &id, &name, &target_runtime, &archive, model.as_deref()),
                 Effect::Lifecycle { id, op } => lifecycle_op(&host, &id, &op),
+                Effect::ReadGitDiff { id, cwd } => read_git_diff(id, &cwd),
                 Effect::QuickAnswer {
                     id,
                     expected_hash,
@@ -456,5 +457,47 @@ fn lifecycle_op(host: &PtyHost, id: &str, op: &str) -> Event {
         Event::OpNotice(format!("Lifecycle {op} succeeded on {}", safe(id)))
     } else {
         Event::Failed(failure("lifecycle", &reply))
+    }
+}
+
+fn read_git_diff(id: String, cwd: &str) -> Event {
+    let mut lines = vec![format!(
+        "INLINE GIT DIFF: {} ({}) [Up/Down scroll | Esc/q close]",
+        safe(&id),
+        safe(cwd)
+    )];
+    let stat = std::process::Command::new("git")
+        .args(["-C", cwd, "diff", "--stat"])
+        .stdin(std::process::Stdio::null())
+        .output();
+    if let Ok(o) = stat {
+        let txt = String::from_utf8_lossy(&o.stdout);
+        if !txt.trim().is_empty() {
+            lines.extend(txt.lines().map(safe));
+            lines.push("─".repeat(40));
+        }
+    }
+    let diff = std::process::Command::new("git")
+        .args(["-C", cwd, "diff"])
+        .stdin(std::process::Stdio::null())
+        .output();
+    match diff {
+        Ok(o) if o.status.success() => {
+            let txt = String::from_utf8_lossy(&o.stdout);
+            if txt.trim().is_empty() && lines.len() == 1 {
+                lines.push("(clean working tree — no unstaged diff)".into());
+            } else {
+                for l in txt.lines().take(2000) {
+                    lines.push(safe(l));
+                }
+            }
+            Event::GitDiff { id, lines }
+        }
+        Ok(o) => Event::Failed(Failure::new(
+            "diff",
+            "git_diff_failed",
+            safe(&String::from_utf8_lossy(&o.stderr)),
+        )),
+        Err(e) => Event::Failed(Failure::new("diff", "git_unavailable", e.to_string())),
     }
 }
