@@ -96,6 +96,19 @@ fn first_match<'a>(patterns: &'a [Pattern], text: &str) -> Option<&'a Pattern> {
     patterns.iter().find(|p| p.regex.is_match(text))
 }
 
+// Live busy indicators live in the bottom status/footer region, never in scrolled transcript prose.
+fn bottom_non_empty(text: &str, count: usize) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let start = lines.len().saturating_sub(count);
+    lines[start..].join("\n")
+}
+
+fn has_idle_shortcuts_footer(bottom: &str) -> bool {
+    bottom
+        .lines()
+        .any(|l| l.trim_start().starts_with("? for shortcuts"))
+}
+
 impl Profile {
     fn fallback() -> Profile {
         Profile {
@@ -117,7 +130,13 @@ impl Profile {
 
     pub fn observe(&self, screen_text: &str) -> ScreenMatch {
         let dialog = first_match(&self.dialogs, screen_text);
-        let busy = first_match(&self.busy, screen_text);
+        let bottom = bottom_non_empty(screen_text, 8);
+        let footer = bottom_non_empty(screen_text, 4);
+        let busy = if has_idle_shortcuts_footer(&footer) {
+            None
+        } else {
+            first_match(&self.busy, &bottom)
+        };
         let authenticating = first_match(&self.authenticating, screen_text);
         let input_empty = match self.input_empty.is_empty() {
             true => None,

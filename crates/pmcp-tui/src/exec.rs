@@ -3,16 +3,15 @@ use crate::events::{Effect, Event, Failure};
 use crate::host::PtyHost;
 use crate::panels::HISTORY_BYTES;
 use crate::summary::safe;
-use pmcp_pty::UnixStream;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
 
-// Carries effects out against pmcp-pty and the pmcp CLI. Requests that may wait run on their own
-// thread and answer with an event, so the screen keeps drawing meanwhile.
+// Carries effects out against pmcp-pty and the pmcp CLI. Every blocking RPC and PTY attach runs
+// off the ratatui UI thread so the screen and key loop never freeze.
 const LEASE_TTL_MS: u64 = 30_000;
 
 pub struct Mailbox {
@@ -21,11 +20,17 @@ pub struct Mailbox {
     pub actor_file: PathBuf,
 }
 
+#[derive(Default)]
+struct StreamTable {
+    writers: HashMap<u64, Sender<Vec<u8>>>,
+    detached: HashSet<u64>,
+}
+
 pub struct Exec {
     pub host: Arc<PtyHost>,
     pub tx: Sender<Event>,
     pub mailbox: Option<Arc<Mailbox>>,
-    streams: HashMap<u64, UnixStream>,
+    streams: Arc<Mutex<StreamTable>>,
 }
 
 fn failure(action: &str, reply: &Value) -> Failure {
@@ -49,11 +54,11 @@ impl Exec {
             host,
             tx,
             mailbox,
-            streams: HashMap::new(),
+            streams: Arc::new(Mutex::new(StreamTable::default())),
         }
     }
 
-    /// Runs one effect; false asks the caller to stop.
+    /// Runs one effect without blocking the UI thread; false asks the caller to stop.
     pub fn run(&mut self, effect: Effect) -> bool {
         match effect {
             Effect::Quit => return false,
@@ -69,37 +74,65 @@ impl Exec {
                 size,
                 lease,
             } => {
-                match self
-                    .host
-                    .attach(&id, serial, read_only, size, lease, self.tx.clone())
-                {
-                    Ok(stream) => {
-                        self.streams.insert(serial, stream);
-                        if !read_only {
-                            let _ = self.tx.send(Event::Writable { serial });
+                let host = self.host.clone();
+                let tx = self.tx.clone();
+                let streams = self.streams.clone();
+                std::thread::spawn(move || {
+                    match host.attach(&id, serial, read_only, size, lease, tx.clone()) {
+                        Ok(mut stream) => {
+                            let (wtx, wrx) = mpsc::channel::<Vec<u8>>();
+                            let cancelled = {
+                                let mut tbl = streams.lock().unwrap_or_else(|e| e.into_inner());
+                                if tbl.detached.remove(&serial) {
+                                    true
+                                } else {
+                                    tbl.writers.insert(serial, wtx);
+                                    false
+                                }
+                            };
+                            if cancelled {
+                                let _ = stream.shutdown(std::net::Shutdown::Both);
+                                return;
+                            }
+                            if !read_only {
+                                let _ = tx.send(Event::Writable { serial });
+                            }
+                            let tx_w = tx.clone();
+                            std::thread::spawn(move || {
+                                while let Ok(bytes) = wrx.recv() {
+                                    if stream.write_all(&bytes).is_err() {
+                                        let _ = tx_w.send(Event::Closed { serial });
+                                        break;
+                                    }
+                                }
+                                let _ = stream.shutdown(std::net::Shutdown::Both);
+                            });
+                        }
+                        Err(why) => {
+                            let f = Failure::new("attach", "attach_refused", why);
+                            let e = if read_only {
+                                Event::Failed(f)
+                            } else {
+                                Event::ControlFailed(f)
+                            };
+                            let _ = tx.send(e);
                         }
                     }
-                    Err(why) => {
-                        let f = Failure::new("attach", "attach_refused", why);
-                        let e = if read_only {
-                            Event::Failed(f)
-                        } else {
-                            Event::ControlFailed(f)
-                        };
-                        let _ = self.tx.send(e);
-                    }
-                }
+                });
             }
             Effect::Detach { serial } => {
-                if let Some(s) = self.streams.remove(&serial) {
-                    let _ = s.shutdown(std::net::Shutdown::Both);
+                let mut tbl = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+                if tbl.writers.remove(&serial).is_none() {
+                    tbl.detached.insert(serial);
                 }
             }
             Effect::Input { serial, bytes } => {
-                let broken = self
-                    .streams
-                    .get_mut(&serial)
-                    .is_some_and(|s| s.write_all(&bytes).is_err());
+                let broken = {
+                    let tbl = self.streams.lock().unwrap_or_else(|e| e.into_inner());
+                    tbl.writers
+                        .get(&serial)
+                        .is_some_and(|wtx| wtx.send(bytes).is_err())
+                };
                 if broken {
                     let _ = self.tx.send(Event::Closed { serial });
                 }

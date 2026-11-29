@@ -64,8 +64,8 @@ fn pmcp_pty_hosts_the_tui_which_shows_main_switches_to_a_worker_and_detaches() {
         .req(json!({ "op": "turn", "id": worker, "text": "from the worker", "timeout_ms": 10000 }));
     assert_eq!(typed["outcome"], "completed", "{typed}");
     let tui = host.tui();
-    let first = host.wait_screen(&tui, "fake agent ready");
-    assert!(first.contains("MAIN m | OBSERVE / INPUT OFF"), "{first}");
+    let first = host.wait_screen(&tui, "CONTROL READY / INPUT ON");
+    assert!(first.contains("MAIN m | CONTROL READY / INPUT ON"), "{first}");
     host.press(&tui, "1");
     let shown = host.wait_screen(&tui, "echo: from the worker");
     assert!(shown.contains("WORKER w | OBSERVE / INPUT OFF"), "{shown}");

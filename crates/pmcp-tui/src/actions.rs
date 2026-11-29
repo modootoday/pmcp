@@ -64,6 +64,7 @@ impl App {
                 _ => self.toggle_layout(LayoutKind::Wall),
             },
             Action::Resize(dir) => self.resize_layout(dir),
+            Action::FitWidth => self.fit_current_width(),
             Action::Control => self.acquire(),
             Action::Release => self.begin_release(None),
             Action::WorkerMenu => self.fail("worker-menu", "unsupported_view_operation", NO_GROUPS),

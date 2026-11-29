@@ -1,7 +1,10 @@
-use crate::client::attach_stream;
-use crate::proto::AttachReq;
+use crate::client::{attach_stream, request};
+use crate::proto::{AttachReq, Request};
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 const DETACH: u8 = 0x1c;
 
@@ -53,6 +56,34 @@ pub fn run(
     let mut stream = attach_stream(socket, req)?;
     let mut reader = stream.try_clone().map_err(|e| e.to_string())?;
     raw::enter()?;
+    raw::watch_sigwinch();
+    let done = Arc::new(AtomicBool::new(false));
+    if !read_only {
+        let done_w = done.clone();
+        let sock_w = socket.to_path_buf();
+        let id_w = target.to_string();
+        let mut last = size;
+        std::thread::spawn(move || {
+            while !done_w.load(Ordering::Relaxed) {
+                if raw::take_resized()
+                    && let Some((cols, rows)) = raw::size()
+                    && last != Some((cols, rows))
+                {
+                    last = Some((cols, rows));
+                    let _ = request(
+                        &sock_w,
+                        &Request::Resize {
+                            id: id_w.clone(),
+                            cols,
+                            rows,
+                            expect: None,
+                        },
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+    }
     eprint!("\r\n[pmcp-pty] attached to {target}; detach with Ctrl-\\ Ctrl-\\\r\n");
     std::thread::spawn(move || {
         let mut stdout = std::io::stdout();
@@ -86,6 +117,7 @@ pub fn run(
             break;
         }
     }
+    done.store(true, Ordering::Relaxed);
     let _ = stream.shutdown(std::net::Shutdown::Both);
     raw::leave();
     eprint!("\r\n[pmcp-pty] detached\r\n");
@@ -95,8 +127,28 @@ pub fn run(
 #[cfg(unix)]
 mod raw {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     static SAVED: Mutex<Option<libc::termios>> = Mutex::new(None);
+    static RESIZED: AtomicBool = AtomicBool::new(false);
+
+    extern "C" fn on_sigwinch(_: libc::c_int) {
+        RESIZED.store(true, Ordering::Relaxed);
+    }
+
+    pub fn watch_sigwinch() {
+        RESIZED.store(false, Ordering::Relaxed);
+        unsafe {
+            libc::signal(
+                libc::SIGWINCH,
+                on_sigwinch as *const () as libc::sighandler_t,
+            );
+        }
+    }
+
+    pub fn take_resized() -> bool {
+        RESIZED.swap(false, Ordering::Relaxed)
+    }
 
     pub fn enter() -> Result<(), String> {
         let mut t: libc::termios = unsafe { std::mem::zeroed() };
@@ -133,6 +185,12 @@ mod raw {
 
     pub fn size() -> Option<(u16, u16)> {
         None
+    }
+
+    pub fn watch_sigwinch() {}
+
+    pub fn take_resized() -> bool {
+        false
     }
 }
 

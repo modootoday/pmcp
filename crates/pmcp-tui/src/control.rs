@@ -51,6 +51,9 @@ impl App {
         if let Some(a) = self.attached.take_if(|a| a.writable) {
             effects.push(Effect::Detach { serial: a.serial });
         }
+        if let Some(restore) = self.restore_pre_resize(&id) {
+            effects.push(restore);
+        }
         effects.push(Effect::Release { id, token });
         effects
     }
@@ -133,6 +136,7 @@ impl App {
         };
         self.token = Some(token.clone());
         self.phase = Phase::Connecting;
+        self.record_pre_resize(&id);
         let mut effects = Vec::new();
         if let Some(a) = self.attached.take() {
             effects.push(Effect::Detach { serial: a.serial });

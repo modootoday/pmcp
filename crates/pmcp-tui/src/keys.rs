@@ -40,6 +40,7 @@ pub enum Action {
     DockStep(isize),
     LastWorker,
     ToggleActiveOnly,
+    FitWidth,
     Resize(ResizeDir),
     ToggleLock,
     Detach,
@@ -149,6 +150,7 @@ impl Keys {
                 'n' => Action::WorkerMenu,
                 'c' => Action::Control,
                 'r' => Action::Release,
+                'R' => Action::FitWidth,
                 'h' => Action::History,
                 'b' => Action::Mailbox,
                 'g' => Action::Management,
@@ -168,7 +170,7 @@ impl Keys {
                 'K' => Action::Resize(ResizeDir::Up),
                 'J' => Action::Resize(ResizeDir::Down),
                 'l' => Action::ToggleLock,
-                'd' => Action::Detach,
+                'd' | 'q' => Action::Detach,
                 '!' => Action::Dismiss,
                 '?' => Action::Help,
                 _ => return Outcome::Nothing,
@@ -222,7 +224,12 @@ mod tests {
         k.feed(prefix);
         assert_eq!(k.feed(prefix), Outcome::Forward(prefix));
         k.feed(prefix);
-        assert_eq!(k.feed(key('q', KeyModifiers::NONE)), Outcome::Nothing);
+        assert_eq!(k.feed(key('x', KeyModifiers::NONE)), Outcome::Nothing);
+        k.feed(prefix);
+        assert_eq!(
+            k.feed(key('q', KeyModifiers::NONE)),
+            Outcome::Action(Action::Detach)
+        );
         k.feed(prefix);
         assert_eq!(
             k.feed(key('d', KeyModifiers::NONE)),

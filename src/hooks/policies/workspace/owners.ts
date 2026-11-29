@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 
 import {
   ownerLine,
@@ -11,6 +11,22 @@ import { onlyKeys, pass, type Policy, type PolicyContext } from "../types.js";
 
 interface Options {
   readonly entries: readonly OwnerEntry[];
+}
+
+function isOwnerSelf(
+  owner: string,
+  input: HookInput,
+  ctx: PolicyContext<Options>,
+): boolean {
+  if (basename(input.cwd) === owner) return true;
+  try {
+    const rec = ctx.store.registry.get(input.session.id);
+    if (!rec) return false;
+    if (rec.alias === owner) return true;
+    return !!rec.worktree && basename(rec.worktree) === owner;
+  } catch {
+    return false;
+  }
 }
 
 function projectPaths(input: HookInput): string[] {
@@ -67,6 +83,7 @@ export const owners: Policy<Options> = {
           ctx.log.info("owned path edited", { owner: entry.owner });
           continue;
         }
+        if (isOwnerSelf(entry.owner, input, ctx)) continue;
         if (told.has(entry.owner)) continue;
         told.add(entry.owner);
         lines.push(`pmcp owners: ${ownerLine(entry, path)}`);

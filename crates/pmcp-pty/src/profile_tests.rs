@@ -117,6 +117,12 @@ fn agy_1_5_18_mode_placeholder_is_empty_and_braille_timer_is_busy() {
 
     let busy = p.observe("⡿  Formulating output to match request... 2s");
     assert_eq!(busy.busy.as_deref(), Some("braille-timer"));
+
+    let transcript_with_idle_footer = format!(
+        "esc to cancel is mentioned in old prose\nPress esc to interrupt generation.\nclean working tree\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{rule}\n> \n{rule}\n? for shortcuts   main · model",
+        "line 1", "line 2", "line 3", "line 4", "line 5", "line 6", "line 7", "line 8"
+    );
+    assert_eq!(p.observe(&transcript_with_idle_footer).busy, None);
 }
 
 #[test]

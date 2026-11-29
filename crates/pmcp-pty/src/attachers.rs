@@ -95,7 +95,8 @@ impl Registry {
         let mut map = self.by_session.lock().unwrap_or_else(|e| e.into_inner());
         let list = map.entry(s.id.clone()).or_default();
         list.retain(|a| a.serial != serial);
-        if list.iter().any(|a| a.size.is_some()) {
+        if let Some((cols, rows)) = list.iter().rev().find_map(|a| a.size) {
+            let _ = s.resize(cols, rows);
             return;
         }
         let base = self

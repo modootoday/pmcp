@@ -8,21 +8,24 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
                 [--keymap default|tmux] [--prefix <char>] [--auto-control-main|--no-auto-control-main]
-                [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
+                [--fit-width] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
 Shows the sessions a pmcp-pty host runs: main on the left, workers in the dock. --host keeps
 the sessions of one approved [host] (label pmcp.host). The socket defaults to pmcp-pty's own
 (PMCP_PTY_SOCKET, the runtime dir, on macOS a private TMPDIR dir). Ctrl-g c takes control, Ctrl-g r
-gives it back, Ctrl-g a / Alt+a opens the approval queue, Ctrl-g ? lists the keys, Ctrl-g d leaves
-with every session still running.
+gives it back, Ctrl-g R fits session width to the pane, Ctrl-g a / Alt+a opens the approval queue,
+Ctrl-g ? lists the keys, Ctrl-g d leaves with every session still running.
 The mailbox panel runs pmcp (PMCP_BIN, else pmcp on PATH) with an observer actor.";
 
 // How often the session list is read again; the shown session itself streams.
 const REFRESH: Duration = Duration::from_millis(1500);
+// Cap per-frame output draining so streaming bursts never starve drawing or keystrokes.
+const MAX_OUTPUT_PER_FRAME: usize = 32;
+const MAX_FRAME_DRAIN: Duration = Duration::from_millis(12);
 
 struct Args {
     host: PtyHost,
@@ -30,6 +33,7 @@ struct Args {
     keymap: KeymapPreset,
     prefix: char,
     auto_control_main: bool,
+    fit_width: bool,
     notify: bool,
 }
 
@@ -44,6 +48,7 @@ fn parse() -> Result<Args, String> {
         .and_then(|s| s.chars().next())
         .unwrap_or('g');
     let mut auto_control_main = true;
+    let mut fit_width = false;
     let mut notify = false;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value\n{USAGE}"));
@@ -78,6 +83,7 @@ fn parse() -> Result<Args, String> {
             }
             "--auto-control-main" => auto_control_main = true,
             "--no-auto-control-main" => auto_control_main = false,
+            "--fit-width" => fit_width = true,
             "--notify" => notify = true,
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
             "--actor-file" => actor = Some(PathBuf::from(value()?)),
@@ -112,6 +118,7 @@ fn parse() -> Result<Args, String> {
         keymap,
         prefix,
         auto_control_main,
+        fit_width,
         notify,
     })
 }
@@ -155,9 +162,11 @@ fn run(args: Args) -> Result<(), String> {
     let mut app = App::new(size.width, size.height);
     app.configure_keys(args.keymap, args.prefix);
     app.auto_control_main = args.auto_control_main;
+    app.fit_width = args.fit_width;
     app.notify_on_dialog = args.notify;
     app.mailbox_configured = args.mailbox.is_some();
     let mut exec = Exec::new(host.clone(), tx, args.mailbox.map(Arc::new));
+    let mut carry: Option<Event> = None;
     let result = 'outer: loop {
         if let Some(pos) = app.cursor() {
             let _ = terminal.draw(|f| {
@@ -167,16 +176,44 @@ fn run(args: Args) -> Result<(), String> {
         } else if let Err(e) = terminal.draw(|f| draw(f, &app)) {
             break Err(e.to_string());
         }
-        let Ok(first) = rx.recv() else { break Ok(()) };
-        // Drain what queued up, so a burst of output costs one frame.
-        for e in std::iter::once(first).chain(rx.try_iter()) {
+        let first = match carry.take() {
+            Some(e) => e,
+            None => match rx.recv() {
+                Ok(e) => e,
+                Err(_) => break Ok(()),
+            },
+        };
+        let deadline = Instant::now() + MAX_FRAME_DRAIN;
+        let mut outputs = 0usize;
+        let mut next = Some(first);
+        while let Some(e) = next {
+            let is_output = matches!(e, Event::Output { .. });
             for effect in app.update(e) {
                 if !exec.run(effect) {
                     break 'outer Ok(());
                 }
             }
+            if is_output {
+                outputs += 1;
+            }
+            next = match rx.try_recv() {
+                Ok(ev) => {
+                    if matches!(ev, Event::Output { .. })
+                        && (outputs >= MAX_OUTPUT_PER_FRAME || Instant::now() >= deadline)
+                    {
+                        carry = Some(ev);
+                        None
+                    } else {
+                        Some(ev)
+                    }
+                }
+                Err(_) => None,
+            };
         }
     };
+    if let Some((id, cols, rows)) = app.restore_size() {
+        host.call(json!({ "op": "resize", "id": id, "cols": cols, "rows": rows }));
+    }
     // Leaving while holding control gives the lease back, so no session stays leased to a view
     // that is gone; a crash leaves it to lapse with its 30 s lifetime.
     if let (Some(token), Some(id)) = (app.held_token(), app.target.clone()) {

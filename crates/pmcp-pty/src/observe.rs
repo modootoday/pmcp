@@ -28,12 +28,11 @@ pub fn snapshot(s: &Session, t: &mut Term) -> Snapshot {
     // Quiet with no input box yet is not idle: a turn waits for the box instead of refusing.
     let ready = !s.profile.composer_missing(&matched);
     let quiet = idle_ms >= s.profile.idle_ms && matched.busy.is_none() && ready;
-    let settled_idle = t.ever_idle && matched.busy.is_none() && ready;
     let status = match () {
         _ if t.exit.is_some() => "exited",
         _ if matched.authenticating.is_some() => "authenticating",
         _ if matched.dialog.is_some() => "dialog",
-        _ if quiet || settled_idle => "idle",
+        _ if quiet => "idle",
         _ if !t.ever_idle => "starting",
         _ => "busy",
     };

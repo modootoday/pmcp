@@ -214,7 +214,7 @@ pub fn coordination_lines(app: &App) -> Vec<String> {
             app.sessions.len()
         ),
         "No automatic wake or input replay from this view.".into(),
-        "HINT: Alt+a / Ctrl-g a Approval Queue | Ctrl-g v/- Split | Ctrl-g ? Keys".into(),
+        "HINT: Alt+a / Ctrl-g a Approvals | Ctrl-g v/- Split | Ctrl-g R Fit | Ctrl-g d Detach | Ctrl-g ? Keys".into(),
     ]
 }
 
@@ -232,6 +232,12 @@ pub fn status_line(app: &App) -> String {
         LayoutKind::Wall => parts.push("WALL".to_string()),
     }
     parts.push(target_status(app));
+    if app.phase == Phase::ReadOnly
+        && let (Some(info), Some((pane_w, _))) = (app.target_info(), app.pane())
+        && info.cols > pane_w
+    {
+        parts.push(format!("[clipped {pane_w}/{}]", info.cols));
+    }
     let dialogs = pending_dialogs(app).len();
     if dialogs > 0 {
         parts.push(format!("[!] {dialogs} DIALOG"));
@@ -241,7 +247,10 @@ pub fn status_line(app: &App) -> String {
     }
     match &app.failure {
         Some(f) => parts.push(format!("ERROR {}", safe(&f.code))),
-        None => parts.push("Ctrl-g ? keys".to_string()),
+        None if app.phase == Phase::ReadOnly => {
+            parts.push("q quit | Ctrl-g d detach | ? keys".to_string());
+        }
+        None => parts.push("Ctrl-g d detach | ? keys".to_string()),
     }
     parts.join(" | ")
 }

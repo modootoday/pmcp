@@ -82,7 +82,18 @@ fn leaving_gives_control_back_first_and_then_runs_the_action() {
         id: "m".into(),
         token: "t".into(),
     };
-    assert_eq!(effects, vec![Effect::Detach { serial: 2 }, release]);
+    assert_eq!(
+        effects,
+        vec![
+            Effect::Detach { serial: 2 },
+            Effect::ResizePty {
+                id: "m".into(),
+                cols: 30,
+                rows: 6
+            },
+            release
+        ]
+    );
     assert_eq!(app.phase, Phase::Releasing);
     assert!(keys(&mut app, "x").is_empty());
     let after = app.update(Event::Released);
@@ -135,6 +146,11 @@ fn a_busy_session_or_a_refused_attach_leaves_the_view_read_only() {
         effects,
         vec![
             Effect::Detach { serial: 2 },
+            Effect::ResizePty {
+                id: "m".into(),
+                cols: 30,
+                rows: 6
+            },
             Effect::Release {
                 id: "m".into(),
                 token: "t".into()
@@ -146,10 +162,17 @@ fn a_busy_session_or_a_refused_attach_leaves_the_view_read_only() {
     let lost = app.update(Event::Closed { serial: 2 });
     assert_eq!(
         lost,
-        vec![Effect::Release {
-            id: "m".into(),
-            token: "t".into()
-        }]
+        vec![
+            Effect::ResizePty {
+                id: "m".into(),
+                cols: 30,
+                rows: 6
+            },
+            Effect::Release {
+                id: "m".into(),
+                token: "t".into()
+            }
+        ]
     );
     assert_eq!(app.failure.as_ref().unwrap().code, "writer_lost");
 }

@@ -41,6 +41,7 @@ pub struct App {
     pub dock_active_only: bool,
     pub last_worker: Option<String>,
     pub auto_control_main: bool,
+    pub fit_width: bool,
     pub notify_on_dialog: bool,
     pub keys: Keys,
     pub(crate) attached: Option<Attached>,
@@ -48,6 +49,7 @@ pub struct App {
     pub(crate) token: Option<String>,
     pub(crate) pending: Option<crate::keys::Action>,
     pub(crate) pending_focus_control: Option<String>,
+    pub(crate) pre_resize: Option<(String, u16, u16)>,
     pub(crate) prev_dialogs: BTreeSet<String>,
     pub(crate) ticks: u32,
 }
@@ -76,6 +78,7 @@ impl App {
             dock_active_only: false,
             last_worker: None,
             auto_control_main: false,
+            fit_width: false,
             notify_on_dialog: false,
             keys: Keys::default(),
             attached: None,
@@ -83,6 +86,7 @@ impl App {
             token: None,
             pending: None,
             pending_focus_control: None,
+            pre_resize: None,
             prev_dialogs: BTreeSet::new(),
             ticks: 0,
         }
@@ -160,6 +164,29 @@ impl App {
         self.token.clone()
     }
 
+    /// Original session size recorded before this view resized it, for restore on detach.
+    pub fn restore_size(&self) -> Option<(String, u16, u16)> {
+        self.pre_resize.clone()
+    }
+
+    pub(crate) fn record_pre_resize(&mut self, id: &str) {
+        if self.pre_resize.as_ref().is_some_and(|(sid, _, _)| sid == id) {
+            return;
+        }
+        if let Some(info) = self.sessions.iter().find(|s| s.id == id) {
+            self.pre_resize = Some((id.to_string(), info.cols, info.rows));
+        }
+    }
+
+    pub(crate) fn restore_pre_resize(&mut self, id: &str) -> Option<Effect> {
+        let (sid, cols, rows) = self.pre_resize.take_if(|(sid, _, _)| sid == id)?;
+        Some(Effect::ResizePty {
+            id: sid,
+            cols,
+            rows,
+        })
+    }
+
     pub fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(k) => match self.keys.feed(k) {
@@ -187,7 +214,13 @@ impl App {
                             .into_iter()
                             .collect()
                     }
-                    // Not holding control: a key for the session goes nowhere.
+                    // Not holding control: q detaches cleanly; other keys go nowhere.
+                    _ if self.phase == Phase::ReadOnly
+                        && k.code == crossterm::event::KeyCode::Char('q')
+                        && k.modifiers.is_empty() =>
+                    {
+                        vec![Effect::Quit]
+                    }
                     _ => Vec::new(),
                 },
                 Outcome::Nothing => Vec::new(),
@@ -338,6 +371,12 @@ impl App {
         if let Some(a) = self.attached.take() {
             effects.push(Effect::Detach { serial: a.serial });
         }
+        if let Some(prev_id) = self.target.clone()
+            && Some(&prev_id) != target.as_ref()
+            && let Some(restore) = self.restore_pre_resize(&prev_id)
+        {
+            effects.push(restore);
+        }
         if let Some(prev) = self.target_info().filter(|s| !s.main).map(|s| s.id.clone())
             && Some(&prev) != target.as_ref()
         {
@@ -360,6 +399,9 @@ impl App {
                 size: None,
                 lease: None,
             });
+            if self.fit_width {
+                effects.extend(self.fit_current_width());
+            }
         }
         effects
     }
@@ -490,9 +532,24 @@ impl App {
         let (Some((cols, rows)), Some(id)) = (self.pane(), self.target.clone()) else {
             return Vec::new();
         };
-        if self.phase != Phase::Controlled {
+        if self.phase != Phase::Controlled && !self.fit_width {
             return Vec::new();
         }
+        self.record_pre_resize(&id);
+        if let Some(p) = self.parser.as_mut() {
+            screen::resize(p, rows, cols);
+        }
+        vec![Effect::ResizePty { id, cols, rows }]
+    }
+
+    pub(crate) fn fit_current_width(&mut self) -> Vec<Effect> {
+        let (Some((cols, rows)), Some(id)) = (self.pane(), self.target.clone()) else {
+            return Vec::new();
+        };
+        if !self.target_info().is_some_and(|s| s.alive) {
+            return Vec::new();
+        }
+        self.record_pre_resize(&id);
         if let Some(p) = self.parser.as_mut() {
             screen::resize(p, rows, cols);
         }
