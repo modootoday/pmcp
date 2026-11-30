@@ -114,9 +114,12 @@ describe("SSOT cross-agent marketplace & pmcp-runtime plugin", () => {
       ),
     );
     expect(agyHooks["pmcp-runtime"].SessionStart[0].command).toBe(
-      "pmcp-pty emit --harness agy",
+      "pmcp-pty emit --harness agy --event SessionStart",
     );
     expect(agyHooks["pmcp-runtime"].PreToolUse[0].matcher).toBe(".*");
+    expect(agyHooks["pmcp-runtime"].PreToolUse[0].hooks[0].command).toBe(
+      "pmcp-pty emit --harness agy --event PreToolUse",
+    );
 
     // OpenCode single-file plugin installed cleanly.
     const ocSrc = readFileSync(

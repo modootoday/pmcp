@@ -236,6 +236,12 @@ pub fn bottom_bar_pills(app: &App) -> Vec<(String, Option<Action>, Style)> {
             Some(Action::Release),
             pal.pill_fg,
         ));
+    } else if app.target_info().is_some_and(|s| s.alive) {
+        pills.push((
+            "[Ctrl-g c] Control".into(),
+            Some(Action::Control),
+            pal.pill_fg,
+        ));
     }
     pills.extend([
         (

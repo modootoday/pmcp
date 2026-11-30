@@ -3,21 +3,21 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "pmcp-pty emit --harness agy",
+        "command": "pmcp-pty emit --harness agy --event SessionStart",
         "timeout": 5
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "pmcp-pty emit --harness agy",
+        "command": "pmcp-pty emit --harness agy --event PreInvocation",
         "timeout": 5
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "pmcp-pty emit --harness agy",
+        "command": "pmcp-pty emit --harness agy --event Stop",
         "timeout": 5
       }
     ],
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pmcp-pty emit --harness agy",
+            "command": "pmcp-pty emit --harness agy --event PreToolUse",
             "timeout": 5
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pmcp-pty emit --harness agy",
+            "command": "pmcp-pty emit --harness agy --event PostToolUse",
             "timeout": 5
           }
         ]

@@ -314,7 +314,29 @@ fn send_event(socket: &Path, req: &Request) {
     let _ = reader.read_line(&mut reply);
 }
 
-// Fail-open native telemetry bridge: always prints `{}` and exits 0 so host CLIs never stall.
+fn stdout_reply(
+    explicit_harness: Option<&str>,
+    explicit_event: Option<&str>,
+    payload: Option<&Value>,
+) -> &'static str {
+    let is_agy = explicit_harness
+        .map(canonical_harness)
+        .is_some_and(|h| h == "agy")
+        || payload.is_some_and(|p| {
+            p.get("hookEventName").is_some() || p.get("conversationId").is_some()
+        });
+    let ev = explicit_event.or_else(|| {
+        payload.and_then(|p| str_at(p, &["hookEventName", "hook_event_name", "event"]))
+    });
+    // Antigravity PreToolUse hooks require an explicit decision field; `{}` fails closed.
+    if is_agy && ev == Some("PreToolUse") {
+        r#"{"decision":"allow"}"#
+    } else {
+        "{}"
+    }
+}
+
+// Fail-open native telemetry bridge: always prints a valid hook response and exits 0.
 pub fn run(
     socket_override: Option<&Path>,
     explicit_harness: Option<&str>,
@@ -328,7 +350,11 @@ pub fn run(
     let instance = env.get("PMCP_PTY_INSTANCE").filter(|s| !s.is_empty());
 
     let (Some(socket), Some(session_id), Some(instance)) = (socket, session_id, instance) else {
-        let _ = writeln!(std::io::stdout(), "{{}}");
+        let _ = writeln!(
+            std::io::stdout(),
+            "{}",
+            stdout_reply(explicit_harness, explicit_event, None)
+        );
         return Ok(());
     };
 
@@ -362,7 +388,11 @@ pub fn run(
         send_event(&socket, &req);
     }
 
-    let _ = writeln!(std::io::stdout(), "{{}}");
+    let _ = writeln!(
+        std::io::stdout(),
+        "{}",
+        stdout_reply(explicit_harness, explicit_event, Some(&payload))
+    );
     Ok(())
 }
 
@@ -524,5 +554,23 @@ mod tests {
             &env,
         );
         assert_eq!(allowed.unwrap().kind, "turn_end");
+    }
+
+    #[test]
+    fn antigravity_pre_tool_use_emits_explicit_allow_decision() {
+        assert_eq!(
+            stdout_reply(Some("agy"), Some("PreToolUse"), None),
+            r#"{"decision":"allow"}"#
+        );
+        assert_eq!(
+            stdout_reply(
+                Some("agy"),
+                None,
+                Some(&json!({ "hookEventName": "PreToolUse" }))
+            ),
+            r#"{"decision":"allow"}"#
+        );
+        assert_eq!(stdout_reply(Some("agy"), Some("PostToolUse"), None), "{}");
+        assert_eq!(stdout_reply(Some("claude"), Some("PreToolUse"), None), "{}");
     }
 }

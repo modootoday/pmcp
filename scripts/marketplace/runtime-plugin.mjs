@@ -45,13 +45,21 @@ function buildGroupedHooks(entries, command, timeout) {
 function buildAntigravityHooks(spec, command, timeout) {
   const set = {};
   for (const ev of spec.flatEvents ?? []) {
-    set[ev] = [{ type: "command", command, timeout }];
+    set[ev] = [
+      { type: "command", command: `${command} --event ${ev}`, timeout },
+    ];
   }
   for (const item of spec.groupedEvents ?? []) {
     set[item.event] = [
       {
         matcher: item.matcher,
-        hooks: [{ type: "command", command, timeout }],
+        hooks: [
+          {
+            type: "command",
+            command: `${command} --event ${item.event}`,
+            timeout,
+          },
+        ],
       },
     ];
   }
@@ -95,18 +103,30 @@ const socket = process.env.PMCP_PTY_SOCKET;
 const sessionId = process.env.PMCP_PTY_SESSION;
 const instance = process.env.PMCP_PTY_INSTANCE;
 
-function done() {
-  process.stdout.write("{}\\n");
-}
-
-if (!socket || !sessionId || !instance) {
-  done();
-  process.exit(0);
-}
-
 const args = process.argv.slice(2);
 const hIdx = args.indexOf("--harness");
 const explicitHarness = hIdx >= 0 ? args[hIdx + 1] : undefined;
+const eIdx = args.indexOf("--event");
+const explicitEvent = eIdx >= 0 ? args[eIdx + 1] : undefined;
+
+function done(payload) {
+  const h = (explicitHarness || "").toLowerCase();
+  const isAgy =
+    h === "agy" ||
+    h === "antigravity" ||
+    Boolean(payload && (payload.hookEventName || payload.conversationId));
+  const ev = explicitEvent || (payload && (payload.hookEventName || payload.hook_event_name));
+  if (isAgy && ev === "PreToolUse") {
+    process.stdout.write('{"decision":"allow"}\\n');
+  } else {
+    process.stdout.write("{}\\n");
+  }
+}
+
+if (!socket || !sessionId || !instance) {
+  done(null);
+  process.exit(0);
+}
 
 const chunks = [];
 let total = 0;
@@ -133,7 +153,7 @@ process.stdin.on("end", () => {
     harness === "claude" &&
     (process.env.GROK_WORKSPACE_ROOT || payload.workspaceRoot)
   ) {
-    done();
+    done(payload);
     return;
   }
 
@@ -178,7 +198,7 @@ process.stdin.on("end", () => {
     }
   }
   if (!kind) {
-    done();
+    done(payload);
     return;
   }
 
@@ -213,7 +233,7 @@ process.stdin.on("end", () => {
   const finish = () => {
     if (settled) return;
     settled = true;
-    done();
+    done(payload);
   };
   const client = createConnection(socket);
   client.setTimeout(250, () => {

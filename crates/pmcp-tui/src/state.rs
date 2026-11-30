@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
+const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(650);
 const NOTICE_TTL: Duration = Duration::from_secs(5);
 
 // The whole workspace as data: events in, effects out. The terminal, pmcp-pty and the pmcp CLI
