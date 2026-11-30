@@ -18,7 +18,9 @@ function done(payload) {
     h === "agy" ||
     h === "antigravity" ||
     Boolean(payload && (payload.hookEventName || payload.conversationId));
-  const ev = explicitEvent || (payload && (payload.hookEventName || payload.hook_event_name));
+  const ev =
+    explicitEvent ||
+    (payload && (payload.hookEventName || payload.hook_event_name));
   if (isAgy && ev === "PreToolUse") {
     process.stdout.write('{"decision":"allow"}\n');
   } else {
@@ -126,7 +128,10 @@ process.stdin.on("end", () => {
       (typeof payload.tool === "string" ? payload.tool : payload.tool?.name) ||
       undefined,
     tool_call_id:
-      payload.tool_use_id || payload.tool_call_id || payload.toolCallId || undefined,
+      payload.tool_use_id ||
+      payload.tool_call_id ||
+      payload.toolCallId ||
+      undefined,
     message: typeof message === "string" ? message.slice(0, 4096) : undefined,
     ...(fullyIdle === false ? { fully_idle: false } : {}),
     expect: { instance },
