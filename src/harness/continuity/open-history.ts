@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { EXECUTABLES } from "../../runtime/ids.js";
+import { claudeDesk } from "./claude-desk.js";
 import { historyDesk } from "./history-desk.js";
 import type { HistoryRuntime } from "./import-history.js";
 
@@ -48,6 +49,13 @@ export async function historyLaunch(runtime: HistoryRuntime, archive: string) {
     runtime === "antigravity" || runtime === "gemini"
       ? ["--prompt-interactive", prompt]
       : [prompt];
+  const entered = runtime === "claude" ? claudeDesk(desk.worktree) : null;
+  if (entered)
+    return {
+      executable: EXECUTABLES[runtime],
+      args: ["-n", entered.alias, "-w", entered.alias, ...args],
+      cwd: entered.projectRoot,
+    };
   return { executable: EXECUTABLES[runtime], args, cwd: desk.worktree };
 }
 
