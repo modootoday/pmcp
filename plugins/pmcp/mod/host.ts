@@ -1,14 +1,45 @@
-import { parseUiSettings, STATE_PATHS, UI_SETTINGS_FILE } from "./reader/index";
-import type { StateFiles, UiSettings } from "./reader/index";
+import { noteOf, parseUiSettings, UI_SETTINGS_FILE } from "./reader/index";
+import type { UiSettings } from "./reader/index";
 
-export function hostFiles($: any): StateFiles {
+const PAUSE_FILE = "pause.json";
+const CLI_TIMEOUT_MS = 10_000;
+
+// The project's own install first, so the mod asks the pmcp that projected its hooks.
+export async function resolveCli($: any, root: string): Promise<string> {
+  const local = `${root}/node_modules/.bin/pmcp`;
+  return (await $.fs.exists(local)) ? local : "pmcp";
+}
+
+const NOTE_TIMEOUT_MS = 1000;
+
+// The project's own line for the band. Any failure or a slow command reads as no line.
+export async function readNote(
+  $: any,
+  root: string,
+  command: readonly string[] | undefined,
+): Promise<string> {
+  if (!command) return "";
+  const run = await $.process
+    .run([...command], { cwd: root, timeoutMs: NOTE_TIMEOUT_MS })
+    .catch(() => null);
+  return run !== null && run.exitCode === 0 ? noteOf(String(run.stdout)) : "";
+}
+
+export type CliAnswer = { ok: boolean; stdout: string; stderr: string };
+
+export async function runCli(
+  $: any,
+  cli: string,
+  root: string,
+  args: readonly string[],
+): Promise<CliAnswer> {
+  const run = await $.process
+    .run([cli, ...args], { cwd: root, timeoutMs: CLI_TIMEOUT_MS })
+    .catch(() => null);
   return {
-    exists: async (path) => Boolean(await $.fs.exists(path)),
-    read: async (path) => String(await $.fs.read(path)),
-    list: async (directory) => {
-      const entries = (await $.fs.list(directory).catch(() => [])) as any[];
-      return entries.map((entry) => String(entry.name));
-    },
+    ok: run !== null && run.exitCode === 0,
+    stdout: String(run?.stdout ?? ""),
+    stderr: String(run?.stderr ?? ""),
   };
 }
 
@@ -34,7 +65,7 @@ export async function resolvePauseFile(
   root: string,
   stateDir: string,
 ): Promise<string> {
-  const fallback = `${stateDir}/${STATE_PATHS.pause}`;
+  const fallback = `${stateDir}/${PAUSE_FILE}`;
   const hook = `${root}/.agents/pmcp-hooks/hook.mjs`;
   if (!(await $.fs.exists(hook))) return fallback;
   const run = await $.process

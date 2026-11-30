@@ -18,19 +18,6 @@ export interface SessionSnapshot {
   readonly broadcast: Broadcast | null;
 }
 
-export interface StateFiles {
-  exists(path: string): Promise<boolean>;
-  read(path: string): Promise<string>;
-  list(directory: string): Promise<string[]>;
-}
-
-export interface ReadOptions {
-  readonly stateDir: string;
-  // [sessions] pause_file as the hook resolves it; absent means pause.json in stateDir.
-  readonly pauseFile?: string;
-  readonly now: number;
-}
-
 export interface UiSettings {
   readonly stateDir?: string;
   readonly sessionsPane: boolean;
@@ -39,4 +26,6 @@ export interface UiSettings {
   readonly holdForeignEdits: boolean;
   // [git.worktrees] root, absolute once parsed; absent in files projected before it was written.
   readonly worktreeRoot?: string;
+  // [ui.claude] status_command: an argv whose first output line the band appends.
+  readonly statusCommand?: readonly string[];
 }

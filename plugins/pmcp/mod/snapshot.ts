@@ -1,7 +1,7 @@
 import { atom, update } from "claude-code";
-import { hostFiles } from "./host";
+import { readNote, runCli } from "./host";
 import { blocking, byKind, nameOf, stuck, summaryOf, waitingOf } from "./model";
-import { readSessionState, type SessionSnapshot } from "./reader/index";
+import { parseStatus, STATUS_ARGS, type SessionSnapshot } from "./reader/index";
 import { state, type Kept } from "./state";
 
 // Retain state through the host because module variables reset when the mod reloads.
@@ -37,6 +37,8 @@ function announce(
 // Redraw only visible changes so peer activity does not disrupt scrolled views.
 function drawnSignature(snapshot: SessionSnapshot): string {
   const band = {
+    unreachable: state.isUnreachable,
+    note: state.note,
     pause: snapshot.pause,
     lease:
       snapshot.lease && stuck(snapshot.lease) ? snapshot.lease.subject : null,
@@ -56,12 +58,16 @@ function drawnSignature(snapshot: SessionSnapshot): string {
 export async function refresh($: any): Promise<void> {
   if (!state.settings) return;
   state.now = Number(await $.clock.now());
-  const read = await readSessionState(hostFiles($), {
-    stateDir: state.stateDir,
-    ...(state.pauseFile ? { pauseFile: state.pauseFile } : {}),
-    now: state.now,
-  });
-  const next = { ...read, records: [...read.records].sort(byKind) };
+  const [answer, note] = await Promise.all([
+    runCli($, state.cli, state.root, STATUS_ARGS),
+    readNote($, state.root, state.settings.statusCommand),
+  ]);
+  state.note = note;
+  const read = answer.ok ? parseStatus(answer.stdout) : null;
+  state.isUnreachable = read === null;
+  // Keep the sessions read last: an empty pane would say nobody is working.
+  const shown = read ?? state.snapshot;
+  const next = { ...shown, records: [...shown.records].sort(byKind) };
   announce($, state.snapshot, next);
   state.snapshot = next;
   const signature = drawnSignature(next);

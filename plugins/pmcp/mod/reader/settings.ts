@@ -50,6 +50,12 @@ export function parseUiSettings(
     (typeof worktrees !== "string" || worktrees === "")
   )
     return null;
+  const command = raw.statusCommand;
+  const isArgv =
+    Array.isArray(command) &&
+    command.length > 0 &&
+    command.every((word) => typeof word === "string" && word !== "");
+  if (command !== undefined && !isArgv) return null;
   return {
     ...(declared ? { stateDir: within(projectRoot, declared) } : {}),
     sessionsPane: raw.sessionsPane === true,
@@ -57,5 +63,6 @@ export function parseUiSettings(
     commands: raw.commands === true,
     holdForeignEdits: raw.holdForeignEdits === true,
     ...(worktrees ? { worktreeRoot: within(projectRoot, worktrees) } : {}),
+    ...(isArgv ? { statusCommand: command as string[] } : {}),
   };
 }

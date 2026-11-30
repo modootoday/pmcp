@@ -888,6 +888,32 @@ in `[targets] tools`. Without the table nothing is installed. `pmcp doctor`
 shows the projected switches, or a failure until `pmcp project` writes them; it
 cannot tell whether a running Claude Code loaded the session panes.
 
+The panes show what `pmcp sessions status --json` reports, so they list the sessions of
+every runtime, and `/pmcp broadcast <text>` and `/pmcp unbroadcast` run
+`pmcp sessions broadcast` and `unbroadcast`: the broadcast is kept in the history and, with
+`[sessions.mailbox]`, mailed to every session. They use the project's own
+`node_modules/.bin/pmcp`, else `pmcp` on `PATH`; when it gives no answer the band says so and
+keeps the sessions it read last.
+
+`status_command` adds one line of the project's own to the band, such as a deploy in
+progress. It is a command as a list of words, run in the project root each time the panes
+refresh, without a shell:
+
+```toml
+[ui.claude]
+status_command = ["node", "scripts/status-line.mjs"]
+```
+
+The first non-empty line it prints is shown, cut to 120 characters, with control characters
+removed. It has one second; a slower command, a failing one or an empty answer shows nothing
+and changes nothing else. It runs in every Claude Code session of the project, so keep it a
+cheap read.
+
+`pmcp sessions pause` and `resume` are the operator's and refuse inside an agent session.
+`/pmcp pause <reason>` and `/pmcp resume` are typed by the person at the keyboard, so they
+write and remove the pause file the hooks read (`[sessions] pause_file`, else `pause.json`
+in the state directory). An agent cannot run a slash command, so the pause stays a person's.
+
 ## A complete example
 
 A project with two runtimes, the full guard set, sessions, the git workflow and

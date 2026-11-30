@@ -19,8 +19,12 @@ export const state = {
   self: "",
   root: "",
 
-  stateDir: "",
+  cli: "",
   pauseFile: "",
+  // The CLI gave no answer at the last poll; the snapshot is the one read before.
+  isUnreachable: false,
+  // What [ui.claude] status_command printed at the last poll.
+  note: "",
   settings: null as UiSettings | null,
   isOpen: false,
   signature: "",

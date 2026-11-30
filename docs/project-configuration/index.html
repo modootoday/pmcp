@@ -742,6 +742,25 @@ edited. The panes and the hold know linked worktrees by <code>[git.worktrees] ro
 in <code>[targets] tools</code>. Without the table nothing is installed. <code>pmcp doctor</code>
 shows the projected switches, or a failure until <code>pmcp project</code> writes them; it
 cannot tell whether a running Claude Code loaded the session panes.</p>
+<p>The panes show what <code>pmcp sessions status --json</code> reports, so they list the sessions of
+every runtime, and <code>/pmcp broadcast &lt;text&gt;</code> and <code>/pmcp unbroadcast</code> run
+<code>pmcp sessions broadcast</code> and <code>unbroadcast</code>: the broadcast is kept in the history and, with
+<code>[sessions.mailbox]</code>, mailed to every session. They use the project&#39;s own
+<code>node_modules/.bin/pmcp</code>, else <code>pmcp</code> on <code>PATH</code>; when it gives no answer the band says so and
+keeps the sessions it read last.</p>
+<p><code>status_command</code> adds one line of the project&#39;s own to the band, such as a deploy in
+progress. It is a command as a list of words, run in the project root each time the panes
+refresh, without a shell:</p>
+<pre><code>[ui.claude]
+status_command = [&quot;node&quot;, &quot;scripts/status-line.mjs&quot;]</code></pre>
+<p>The first non-empty line it prints is shown, cut to 120 characters, with control characters
+removed. It has one second; a slower command, a failing one or an empty answer shows nothing
+and changes nothing else. It runs in every Claude Code session of the project, so keep it a
+cheap read.</p>
+<p><code>pmcp sessions pause</code> and <code>resume</code> are the operator&#39;s and refuse inside an agent session.
+<code>/pmcp pause &lt;reason&gt;</code> and <code>/pmcp resume</code> are typed by the person at the keyboard, so they
+write and remove the pause file the hooks read (<code>[sessions] pause_file</code>, else <code>pause.json</code>
+in the state directory). An agent cannot run a slash command, so the pause stays a person&#39;s.</p>
 <h2 id="a-complete-example">A complete example</h2>
 <p>A project with two runtimes, the full guard set, sessions, the git workflow and
 a team marketplace:</p>

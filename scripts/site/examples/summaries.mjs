@@ -13,6 +13,8 @@ export const summaries = {
     "Browse public websites from a Linux host through the pmcp-browser MCP server.",
   "pmcp-desktop":
     "Use an X11 desktop on a Linux host through the pmcp-desktop MCP server.",
+  "pmcp-heavy-and-hooks":
+    "Run heavy commands through the host lease and read what the project's hooks refuse.",
   "pmcp-project-init":
     "Set up a repository so every coding agent reads the same instructions and servers.",
   "pmcp-sessions-and-git":

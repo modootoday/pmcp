@@ -75,7 +75,7 @@ describe("pmcp plugin manifests", () => {
 describe("canonical pmcp skills", () => {
   it("generates plugins/pmcp/skills from every root skill and ships no evals", () => {
     const canonical = readdirSync(join(root, "skills")).sort();
-    expect(canonical).toHaveLength(9);
+    expect(canonical).toHaveLength(10);
     expect(canonical).not.toContain("skill-catalog-navigator");
     expect(readdirSync(join(root, "plugins/pmcp/skills")).sort()).toEqual(
       canonical,
@@ -115,7 +115,7 @@ describe("Claude mod build", () => {
   it("copies the mod sources without the agent instruction files", () => {
     const files = [...modFiles(root).keys()];
     expect(files).toContain("plugins/pmcp/mod/register.tsx");
-    expect(files).toContain("plugins/pmcp/mod/reader/read.ts");
+    expect(files).toContain("plugins/pmcp/mod/reader/status.ts");
     expect(files.some((path) => path.endsWith(".md"))).toBe(false);
   });
 });

@@ -3,7 +3,12 @@ import { atom, read, type On } from "claude-code";
 import { runCommand } from "./commands";
 import { drawBand, drawPane } from "./draw";
 import { holdForeignEdit } from "./guard";
-import { findSettings, resolvePauseFile, resolveStateDir } from "./host";
+import {
+  findSettings,
+  resolveCli,
+  resolvePauseFile,
+  resolveStateDir,
+} from "./host";
 import { refresh } from "./snapshot";
 import { EDITS, PANE_ID, POLL_MS, state, type Kept } from "./state";
 
@@ -22,7 +27,7 @@ async function start($: any, e: any): Promise<void> {
   if (!stateDir) return;
   state.root = found.root;
   state.settings = found.settings;
-  state.stateDir = stateDir;
+  state.cli = await resolveCli($, found.root);
   state.pauseFile = await resolvePauseFile($, found.root, stateDir);
   const saved = await read($, kept);
   if (saved) {

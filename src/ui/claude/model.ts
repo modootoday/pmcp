@@ -147,9 +147,11 @@ export function headline(snapshot: SessionSnapshot): string {
 
 export function summaryOf(snapshot: SessionSnapshot): string {
   const parts = [headline(snapshot)];
+  if (state.isUnreachable) parts.push("pmcp not answering");
   const behind = snapshot.records.filter((r) => (r.behind ?? 0) > 0).length;
   if (behind > 0) parts.push(`${behind} behind`);
   if (snapshot.lease) parts.push(`lease: ${snapshot.lease.subject}`);
   if (snapshot.broadcast) parts.push("broadcast");
+  if (state.note) parts.push(state.note);
   return parts.join(" · ");
 }
