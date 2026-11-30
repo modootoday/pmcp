@@ -761,10 +761,17 @@ fn double_clicking_busy_fleet_row_stays_read_only_with_soft_notice() {
     busy_w1.status = "busy".into();
     let mut working_w2 = session("w2", false, true);
     working_w2.status = "working".into();
-    app.update(Event::Sessions(vec![session("m", true, true), busy_w1, working_w2]));
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        busy_w1,
+        working_w2,
+    ]));
 
     let eff1 = app.click_fleet_session("w1".into());
-    assert!(eff1.iter().any(|e| matches!(e, Effect::Attach { id, read_only: true, .. } if id == "w1")));
+    assert!(
+        eff1.iter()
+            .any(|e| matches!(e, Effect::Attach { id, read_only: true, .. } if id == "w1"))
+    );
     let eff2 = app.click_fleet_session("w1".into());
     assert!(
         !eff2.iter().any(|e| matches!(e, Effect::Acquire { .. })),
@@ -772,20 +779,32 @@ fn double_clicking_busy_fleet_row_stays_read_only_with_soft_notice() {
     );
     assert_eq!(app.phase, crate::events::Phase::ReadOnly);
     assert!(app.failure.is_none());
-    assert_eq!(app.notice.as_deref(), Some("n-w1 is mid-turn; staying in OBSERVE"));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("n-w1 is mid-turn; staying in OBSERVE")
+    );
     let scr = screen(&app, 160, 48);
-    assert!(scr.contains("n-w1 is mid-turn; staying in OBSERVE"), "{scr}");
+    assert!(
+        scr.contains("n-w1 is mid-turn; staying in OBSERVE"),
+        "{scr}"
+    );
 
     app.click_fleet_session("w2".into());
     let eff_w2 = app.click_fleet_session("w2".into());
     assert!(!eff_w2.iter().any(|e| matches!(e, Effect::Acquire { .. })));
-    assert_eq!(app.notice.as_deref(), Some("n-w2 is mid-turn; staying in OBSERVE"));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("n-w2 is mid-turn; staying in OBSERVE")
+    );
 }
 
 #[test]
 fn explicit_target_busy_control_failure_softens_to_notice_with_desk_name() {
     let mut app = App::new(160, 48);
-    app.update(Event::Sessions(vec![session("m", true, true), session("w1", false, true)]));
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        session("w1", false, true),
+    ]));
     keys(&mut app, "^1");
     keys(&mut app, "^c");
     assert_eq!(app.phase, crate::events::Phase::Acquiring);
@@ -795,7 +814,10 @@ fn explicit_target_busy_control_failure_softens_to_notice_with_desk_name() {
     assert_eq!(eff, vec![attach("w1", 3)]);
     assert_eq!(app.phase, crate::events::Phase::ReadOnly);
     assert!(app.failure.is_none());
-    assert_eq!(app.notice.as_deref(), Some("n-w1 is mid-turn; staying in OBSERVE"));
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("n-w1 is mid-turn; staying in OBSERVE")
+    );
 }
 
 #[test]
@@ -822,11 +844,17 @@ fn failure_clears_on_session_switch_but_stays_on_same_target_error() {
     assert!(app.failure.is_none());
 
     app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
-    app.update(Event::Key(KeyEvent::new(KeyCode::Char('0'), KeyModifiers::ALT)));
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('0'),
+        KeyModifiers::ALT,
+    )));
     assert!(app.failure.is_none());
 
     app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
-    app.update(Event::Key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT)));
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('2'),
+        KeyModifiers::ALT,
+    )));
     assert!(app.failure.is_none());
 
     // Clicking another fleet row clears failure too.

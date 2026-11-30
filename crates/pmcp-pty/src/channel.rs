@@ -65,7 +65,8 @@ pub fn prepare(
     }
     let wrapper = argv[..cut].to_vec();
     let runtime = argv[cut..].to_vec();
-    let (tui, channel, helper) = prepare_runtime(delivery, runtime, env, dir, codex_writable_roots)?;
+    let (tui, channel, helper) =
+        prepare_runtime(delivery, runtime, env, dir, codex_writable_roots)?;
     let wrapped = |inner: Vec<String>| [wrapper.clone(), inner].concat();
     let helper = helper.map(|h| HelperSpec {
         argv: wrapped(h.argv.clone()),
@@ -197,7 +198,14 @@ mod tests {
     #[test]
     fn a_memory_scope_in_front_of_the_runtime_stays_in_front_of_the_tui_and_its_helper() {
         let dir = std::env::temp_dir().join(format!("pmcp-pty-scope-{}", std::process::id()));
-        let scope = ["systemd-run", "--user", "--scope", "-p", "MemoryMax=64M", "--"];
+        let scope = [
+            "systemd-run",
+            "--user",
+            "--scope",
+            "-p",
+            "MemoryMax=64M",
+            "--",
+        ];
         let argv = [&scope[..], &["codex", "-m", "x"]].concat();
         let (tui, c, h) = prepare("codex-queue", strings(&argv), &[], &dir, &[]).unwrap();
         let remote = c.remote.clone().unwrap();

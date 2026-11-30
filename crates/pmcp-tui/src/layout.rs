@@ -65,7 +65,9 @@ pub fn centered_rect(pct_w: u16, pct_h: u16, min_w: u16, min_h: u16, area: Rect)
     let target_w = ((area.width as u32 * pct_w as u32) / 100) as u16;
     let w = target_w.max(min_w).min(area.width.saturating_sub(2).max(1));
     let target_h = ((area.height as u32 * pct_h as u32) / 100) as u16;
-    let h = target_h.max(min_h).min(area.height.saturating_sub(2).max(1));
+    let h = target_h
+        .max(min_h)
+        .min(area.height.saturating_sub(2).max(1));
     let x = area.x + area.width.saturating_sub(w) / 2;
     let y = area.y + area.height.saturating_sub(h) / 2;
     Rect::new(x, y, w, h)

@@ -182,7 +182,10 @@ fn read_cpu_pct() -> (u8, u64) {
         Some((pt, pi)) if total > pt => {
             let dt = total - pt;
             let di = idle.saturating_sub(pi);
-            ((((dt.saturating_sub(di)).saturating_mul(100)) / dt).min(100) as u8, dt)
+            (
+                (((dt.saturating_sub(di)).saturating_mul(100)) / dt).min(100) as u8,
+                dt,
+            )
         }
         _ => (0, 0),
     };
@@ -199,8 +202,14 @@ fn pid_jiffies(pid: u32) -> u64 {
         return 0;
     };
     let fields: Vec<&str> = raw[pos + 1..].split_whitespace().collect();
-    let utime = fields.get(11).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-    let stime = fields.get(12).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+    let utime = fields
+        .get(11)
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+    let stime = fields
+        .get(12)
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
     utime.saturating_add(stime)
 }
 
@@ -424,18 +433,18 @@ pub fn draw_sysmon(frame: &mut Frame, app: &App, area: Rect, now_ms: u64) {
     let cpu_card = Block::default()
         .borders(Borders::ALL)
         .border_set(bset)
-        .border_style(if s.cpu_pct >= 80 {
-            pal.stall
-        } else {
-            pal.busy
-        })
+        .border_style(if s.cpu_pct >= 80 { pal.stall } else { pal.busy })
         .title(Span::styled(" HOST CPU ", pal.header));
     let cpu_lines = vec![
         Line::from(vec![
             Span::styled(format!(" {:>3}% ", s.cpu_pct), pal.header),
             Span::styled(
                 format!("[{cpu_alert}]"),
-                if s.cpu_pct >= 60 { pal.dialog } else { pal.idle },
+                if s.cpu_pct >= 60 {
+                    pal.dialog
+                } else {
+                    pal.idle
+                },
             ),
         ]),
         Line::from(format!(" {cpu_spark}")),
@@ -539,10 +548,7 @@ pub fn draw_sysmon(frame: &mut Frame, app: &App, area: Rect, now_ms: u64) {
             format!(" last: {}", recent.chars().take(34).collect::<String>()),
             pal.muted,
         )),
-        Line::from(Span::styled(
-            " [Esc/q/F2: close]  [s: sort]",
-            pal.muted,
-        )),
+        Line::from(Span::styled(" [Esc/q/F2: close]  [s: sort]", pal.muted)),
     ];
     frame.render_widget(Paragraph::new(ev_lines).block(ev_card), top_cols[2]);
 
@@ -582,9 +588,7 @@ pub fn draw_sysmon(frame: &mut Frame, app: &App, area: Rect, now_ms: u64) {
             }
             _ => (g.idle, "IDLE", pal.idle),
         };
-        let git = info
-            .and_then(|row| row.git_pill.as_deref())
-            .unwrap_or("-");
+        let git = info.and_then(|row| row.git_pill.as_deref()).unwrap_or("-");
         let age = info
             .map(|row| age_label(row.state_since, now_ms))
             .filter(|v| !v.is_empty())

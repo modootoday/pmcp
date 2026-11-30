@@ -148,18 +148,18 @@ Ctrl-g then n opens the spawn form. Tab, Up and Down move between fields, Left
 and Right change a choice, Enter spawns and Esc cancels. The last line previews
 what Enter will do, or says which field is refused and why.
 
-| Field     | Choices                                                              |
-| --------- | -------------------------------------------------------------------- |
-| Preset    | each `[tui.presets.<name>]` table; shown only when one is declared   |
-| Desk name | lowercase letters, digits, `-`, `_` and `.`, 48 at most              |
-| Isolation | `worktree`, `existing` (a path under the project root), `scratch`    |
-| Runtime   | `agy`, `claude`, `codex`, `gemini`, `shell`                          |
-| Model     | passed as `--model` to `claude`, `codex` and `gemini`; else refused  |
-| Role      | `worker`, `verifier`, `orchestrator`, kept as the `pmcp.role` label  |
-| Group     | kept as the `pmcp.group` label                                       |
-| Memory    | no cap, or 2048, 4096 or 8192 MiB in a systemd user scope, swap off  |
-| Init task | a first prompt for `claude` and `codex`, given as a launch argument  |
-| After     | stay on the shown session, or show the new desk                      |
+| Field     | Choices                                                             |
+| --------- | ------------------------------------------------------------------- |
+| Preset    | each `[tui.presets.<name>]` table; shown only when one is declared  |
+| Desk name | lowercase letters, digits, `-`, `_` and `.`, 48 at most             |
+| Isolation | `worktree`, `existing` (a path under the project root), `scratch`   |
+| Runtime   | `agy`, `claude`, `codex`, `gemini`, `shell`                         |
+| Model     | passed as `--model` to `claude`, `codex` and `gemini`; else refused |
+| Role      | `worker`, `verifier`, `orchestrator`, kept as the `pmcp.role` label |
+| Group     | kept as the `pmcp.group` label                                      |
+| Memory    | no cap, or 2048, 4096 or 8192 MiB in a systemd user scope, swap off |
+| Init task | a first prompt for `claude` and `codex`, given as a launch argument |
+| After     | stay on the shown session, or show the new desk                     |
 
 With `worktree`, Claude Code is started in the project root as
 `claude -n <name> -w <name>` and makes its own worktree, so its conversation

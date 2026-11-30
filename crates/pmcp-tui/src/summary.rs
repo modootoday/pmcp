@@ -105,7 +105,14 @@ pub fn top_bar_line(app: &App, now_ms: u64) -> (Line<'static>, Option<(u16, u16)
         Some(m) if app.reduce_motion => format!("CPU {}%", m.cpu_pct),
         Some(m) => {
             let sp = block_sparkline(&app.sysmon_history.cpu, &g);
-            let tail: String = sp.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+            let tail: String = sp
+                .chars()
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
             if tail.is_empty() {
                 format!("CPU {}%", m.cpu_pct)
             } else {
@@ -133,12 +140,19 @@ pub fn top_bar_line(app: &App, now_ms: u64) -> (Line<'static>, Option<(u16, u16)
         Span::styled(" | ", pal.bar_bg),
     ];
 
-    let dialog_start = spans.iter().map(|s| display_width(&s.content)).sum::<usize>() as u16;
+    let dialog_start = spans
+        .iter()
+        .map(|s| display_width(&s.content))
+        .sum::<usize>() as u16;
     let dialog_txt = format!("[! {dialogs} dialog]");
     let dialog_end = dialog_start + display_width(&dialog_txt) as u16;
     spans.push(Span::styled(
         dialog_txt,
-        if dialogs > 0 { pal.dialog_urgent } else { pal.bar_bg },
+        if dialogs > 0 {
+            pal.dialog_urgent
+        } else {
+            pal.bar_bg
+        },
     ));
 
     let phase_tag = if app.phase == Phase::Controlled {
@@ -190,8 +204,16 @@ pub fn bottom_bar_pills(app: &App) -> Vec<(String, Option<Action>, Style)> {
             ),
             ("[c] Control".into(), Some(Action::Control), pal.pill_fg),
             ("[r] Release".into(), Some(Action::Release), pal.pill_fg),
-            ("[a] Approvals".into(), Some(Action::ApprovalQueue), pal.pill_fg),
-            ("[v/-] Split".into(), Some(Action::SplitVertical), pal.pill_bg),
+            (
+                "[a] Approvals".into(),
+                Some(Action::ApprovalQueue),
+                pal.pill_fg,
+            ),
+            (
+                "[v/-] Split".into(),
+                Some(Action::SplitVertical),
+                pal.pill_bg,
+            ),
             ("[z] Zoom".into(), Some(Action::ToggleZoom), pal.pill_bg),
             ("[f] Wall".into(), Some(Action::ToggleWall), pal.pill_bg),
             ("[[] Copy".into(), Some(Action::CopyMode), pal.pill_bg),
@@ -226,7 +248,11 @@ pub fn bottom_bar_pills(app: &App) -> Vec<(String, Option<Action>, Style)> {
         (
             format!("[Alt+a] Approvals({dialogs})"),
             Some(Action::ApprovalQueue),
-            if dialogs > 0 { pal.dialog_urgent } else { pal.pill_bg },
+            if dialogs > 0 {
+                pal.dialog_urgent
+            } else {
+                pal.pill_bg
+            },
         ),
         (
             "[Ctrl-g v] Split".into(),
@@ -374,67 +400,76 @@ fn build_fleet_entries(
     let mut entries: Vec<(Line<'static>, Option<FleetHit>, Option<String>)> = Vec::new();
     let slot_of = |id: &str| order.iter().position(|row| row.id == id).unwrap_or(0);
 
-    let push_session_row = |entries: &mut Vec<(Line<'static>, Option<FleetHit>, Option<String>)>,
-                            s: &SessionInfo,
-                            slot: usize,
-                            two_line: bool| {
-        let is_target = app.target.as_ref() == Some(&s.id);
-        let (sym, badge, st_style) = status_visual(s, &g, &pal);
-        let sel = if is_target { g.focus_mark } else { " " };
-        let lead = if slot == 0 {
-            format!("{sel} {} {slot} ", g.star)
-        } else {
-            format!("{sel}{slot:>2} ")
-        };
-        let age = age_label(s.state_since, now_ms);
-        let role_tag = if slot == 0 { " MAIN" } else { "" };
-        let name: String = safe(&s.name).chars().take(12).collect();
-        let rt: String = safe(&s.runtime).chars().take(6).collect();
-        let line1 = Line::from(vec![
-            Span::styled(
-                format!("{lead}{name} "),
-                if is_target { pal.active_row } else { pal.header },
-            ),
-            Span::styled(format!("({rt}) "), pal.muted),
-            Span::styled(format!("{sym} [{badge}]{role_tag}"), st_style),
-        ]);
-        entries.push((line1, Some(FleetHit::Session(s.id.clone())), Some(s.id.clone())));
-
-        if two_line {
-            let pill = s
-                .git_pill
-                .as_deref()
-                .filter(|p| !p.is_empty() && *p != "clean")
-                .map(|p| format!("[{p}] "))
-                .unwrap_or_default();
-            let act = s
-                .last_activity
-                .as_deref()
-                .map(safe)
-                .unwrap_or_else(|| s.cwd.as_deref().map(safe).unwrap_or_default());
-            let detail_budget = inner_w.saturating_sub(5 + pill.len() + age.len()).max(8);
-            let cut: String = act.chars().take(detail_budget).collect();
-            let line2 = Line::from(vec![
-                Span::styled("    ", pal.muted),
-                Span::styled(pill, pal.busy),
+    let push_session_row =
+        |entries: &mut Vec<(Line<'static>, Option<FleetHit>, Option<String>)>,
+         s: &SessionInfo,
+         slot: usize,
+         two_line: bool| {
+            let is_target = app.target.as_ref() == Some(&s.id);
+            let (sym, badge, st_style) = status_visual(s, &g, &pal);
+            let sel = if is_target { g.focus_mark } else { " " };
+            let lead = if slot == 0 {
+                format!("{sel} {} {slot} ", g.star)
+            } else {
+                format!("{sel}{slot:>2} ")
+            };
+            let age = age_label(s.state_since, now_ms);
+            let role_tag = if slot == 0 { " MAIN" } else { "" };
+            let name: String = safe(&s.name).chars().take(12).collect();
+            let rt: String = safe(&s.runtime).chars().take(6).collect();
+            let line1 = Line::from(vec![
                 Span::styled(
-                    if age.is_empty() {
-                        cut
-                    } else if cut.is_empty() {
-                        age
+                    format!("{lead}{name} "),
+                    if is_target {
+                        pal.active_row
                     } else {
-                        format!("{cut} {age}")
+                        pal.header
                     },
-                    pal.muted,
                 ),
+                Span::styled(format!("({rt}) "), pal.muted),
+                Span::styled(format!("{sym} [{badge}]{role_tag}"), st_style),
             ]);
             entries.push((
-                line2,
+                line1,
                 Some(FleetHit::Session(s.id.clone())),
                 Some(s.id.clone()),
             ));
-        }
-    };
+
+            if two_line {
+                let pill = s
+                    .git_pill
+                    .as_deref()
+                    .filter(|p| !p.is_empty() && *p != "clean")
+                    .map(|p| format!("[{p}] "))
+                    .unwrap_or_default();
+                let act = s
+                    .last_activity
+                    .as_deref()
+                    .map(safe)
+                    .unwrap_or_else(|| s.cwd.as_deref().map(safe).unwrap_or_default());
+                let detail_budget = inner_w.saturating_sub(5 + pill.len() + age.len()).max(8);
+                let cut: String = act.chars().take(detail_budget).collect();
+                let line2 = Line::from(vec![
+                    Span::styled("    ", pal.muted),
+                    Span::styled(pill, pal.busy),
+                    Span::styled(
+                        if age.is_empty() {
+                            cut
+                        } else if cut.is_empty() {
+                            age
+                        } else {
+                            format!("{cut} {age}")
+                        },
+                        pal.muted,
+                    ),
+                ]);
+                entries.push((
+                    line2,
+                    Some(FleetHit::Session(s.id.clone())),
+                    Some(s.id.clone()),
+                ));
+            }
+        };
 
     if let Some(main_s) = order.first().copied() {
         push_session_row(&mut entries, main_s, 0, false);
@@ -462,7 +497,10 @@ fn build_fleet_entries(
         }
         for (grp, list) in by_key {
             entries.push((
-                Line::from(Span::styled(format!("{} ({})", grp.to_uppercase(), list.len()), pal.header)),
+                Line::from(Span::styled(
+                    format!("{} ({})", grp.to_uppercase(), list.len()),
+                    pal.header,
+                )),
                 None,
                 None,
             ));
@@ -496,7 +534,11 @@ fn build_fleet_entries(
     let active: Vec<&SessionInfo> = workers
         .iter()
         .copied()
-        .filter(|w| w.alive && !is_stalled(w) && matches!(w.status.as_str(), "busy" | "starting" | "working"))
+        .filter(|w| {
+            w.alive
+                && !is_stalled(w)
+                && matches!(w.status.as_str(), "busy" | "starting" | "working")
+        })
         .collect();
     if !active.is_empty() {
         entries.push((
@@ -512,7 +554,13 @@ fn build_fleet_entries(
     let idle: Vec<&SessionInfo> = workers
         .iter()
         .copied()
-        .filter(|w| w.alive && !matches!(w.status.as_str(), "dialog" | "busy" | "starting" | "working"))
+        .filter(|w| {
+            w.alive
+                && !matches!(
+                    w.status.as_str(),
+                    "dialog" | "busy" | "starting" | "working"
+                )
+        })
         .collect();
     if !idle.is_empty() {
         let fold = if app.dock_idle_collapsed {
@@ -650,14 +698,20 @@ pub fn pane_title_top(
                         .iter()
                         .position(|&r| r == cm.cursor_row)
                         .map_or(0, |i| i + 1);
-                    format!(" scroll {scroll}/{total} | match {pos}/{}", cm.matches.len())
+                    format!(
+                        " scroll {scroll}/{total} | match {pos}/{}",
+                        cm.matches.len()
+                    )
                 }
             })
             .unwrap_or_default();
         (format!(" [ COPY MODE ]{extra} "), pal.copy_border)
     } else if is_focused && app.phase == Phase::Controlled {
         (
-            format!(" {} CONTROL ON {} INPUT LIVE {} ", g.badge_l, g.mid_dot, g.badge_r),
+            format!(
+                " {} CONTROL ON {} INPUT LIVE {} ",
+                g.badge_l, g.mid_dot, g.badge_r
+            ),
             pal.control_badge,
         )
     } else if info.is_some_and(|s| s.alive && s.status == "dialog") {
@@ -669,10 +723,7 @@ pub fn pane_title_top(
         (format!(" [ DIALOG{age} ] "), pal.dialog_urgent)
     } else if is_focused {
         match app.phase {
-            Phase::ReadOnly => (
-                format!(" [ OBSERVE {} INPUT OFF ] ", g.mid_dot),
-                pal.muted,
-            ),
+            Phase::ReadOnly => (format!(" [ OBSERVE {} INPUT OFF ] ", g.mid_dot), pal.muted),
             Phase::Acquiring => (
                 format!(" [ REQUESTING CONTROL {} INPUT OFF ] ", g.mid_dot),
                 pal.dialog,
@@ -682,7 +733,10 @@ pub fn pane_title_top(
                 pal.dialog,
             ),
             Phase::Controlled => (
-                format!(" {} CONTROL ON {} INPUT LIVE {} ", g.badge_l, g.mid_dot, g.badge_r),
+                format!(
+                    " {} CONTROL ON {} INPUT LIVE {} ",
+                    g.badge_l, g.mid_dot, g.badge_r
+                ),
                 pal.control_badge,
             ),
             Phase::Releasing => (

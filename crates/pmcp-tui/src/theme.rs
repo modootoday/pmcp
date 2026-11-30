@@ -291,7 +291,9 @@ pub fn palette(kind: ThemeKind) -> Palette {
                 dead: Style::default().fg(crimson).add_modifier(Modifier::DIM),
                 border: Style::default().fg(slate),
                 muted: Style::default().fg(dim_fg),
-                header: Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                header: Style::default()
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
             }
         }
         ThemeKind::Light => {
@@ -342,12 +344,16 @@ pub fn palette(kind: ThemeKind) -> Palette {
                 dead: Style::default().fg(Color::DarkGray),
                 border: Style::default().fg(slate),
                 muted: Style::default().fg(Color::DarkGray),
-                header: Style::default().fg(Color::Black).add_modifier(Modifier::BOLD),
+                header: Style::default()
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD),
             }
         }
         ThemeKind::HighContrast => Palette {
             // WCAG AAA: no Modifier::DIM anywhere, bright foregrounds on Black.
-            observe_border: Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            observe_border: Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
             control_border: Style::default()
                 .fg(Color::LightGreen)
                 .add_modifier(Modifier::BOLD),
@@ -407,23 +413,33 @@ pub fn palette(kind: ThemeKind) -> Palette {
             dead: Style::default()
                 .fg(Color::LightRed)
                 .add_modifier(Modifier::BOLD),
-            border: Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            border: Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
             muted: Style::default().fg(Color::White),
-            header: Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            header: Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
         },
         ThemeKind::Ansi16 => Palette {
             observe_border: Style::default().fg(Color::Gray),
-            control_border: Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+            control_border: Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
             control_badge: Style::default()
                 .fg(Color::Black)
                 .bg(Color::Green)
                 .add_modifier(Modifier::BOLD),
-            dialog_border: Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            dialog_border: Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
             dialog_urgent: Style::default()
                 .fg(Color::White)
                 .bg(Color::Red)
                 .add_modifier(Modifier::BOLD),
-            copy_border: Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            copy_border: Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
             bar_bg: Style::default().bg(Color::Black).fg(Color::White),
             bar_fg: Style::default()
                 .bg(Color::Black)
@@ -443,7 +459,9 @@ pub fn palette(kind: ThemeKind) -> Palette {
             backdrop: Style::default().fg(Color::Gray),
             active_row: Style::default().bg(Color::Blue).fg(Color::White),
             controlled: Style::default().fg(Color::Green),
-            dialog: Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            dialog: Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
             busy: Style::default().fg(Color::Cyan),
             stall: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
             idle: Style::default().fg(Color::Green),
@@ -491,7 +509,12 @@ mod tests {
         let plain = palette_with(ThemeKind::Dark, true);
         assert_eq!(plain.control_border.fg, None);
         assert_eq!(plain.bar_bg.bg, None);
-        assert!(plain.control_badge.add_modifier.contains(Modifier::REVERSED));
+        assert!(
+            plain
+                .control_badge
+                .add_modifier
+                .contains(Modifier::REVERSED)
+        );
 
         let asc = border_set(false, true);
         assert_eq!(asc.top_left, "+");

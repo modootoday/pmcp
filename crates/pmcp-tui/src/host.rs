@@ -19,9 +19,7 @@ pub struct PtyHost {
 }
 
 fn is_generic_slot_name(name: &str) -> bool {
-    name.starts_with('s')
-        && name.len() > 1
-        && name[1..].chars().all(|c| c.is_ascii_digit())
+    name.starts_with('s') && name.len() > 1 && name[1..].chars().all(|c| c.is_ascii_digit())
 }
 
 fn display_name(raw_name: &str, cwd: Option<&str>, id: &str) -> String {
@@ -343,7 +341,10 @@ mod tests {
             pick_main_index(&[row("a", None), row("b", None)], None, None),
             Some(0)
         );
-        assert_eq!(parse_branch_header("## main...origin/main"), Some("main".into()));
+        assert_eq!(
+            parse_branch_header("## main...origin/main"),
+            Some("main".into())
+        );
         assert_eq!(
             parse_shortstat(" 3 files changed, 42 insertions(+), 8 deletions(-)"),
             (42, 8)

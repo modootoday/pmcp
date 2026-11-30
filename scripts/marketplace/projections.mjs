@@ -22,6 +22,18 @@ async function json(value) {
   );
 }
 
+// A relinked import can fit on one line where the source wrapped it, so
+// format the shipped copy or format:check fails on generated output.
+async function modSource(path, bytes) {
+  if (!/\.tsx?$/u.test(path)) return bytes;
+  return Buffer.from(
+    await format(bytes.toString("utf8"), {
+      parser: "typescript",
+      trailingComma: "all",
+    }),
+  );
+}
+
 function canonicalSkill(directory) {
   const loaded = readSkillFiles(directory);
   if (directory.split("/").at(-1) !== loaded.skill.name)
@@ -37,7 +49,8 @@ async function bridgeFiles(root, descriptor, files) {
   for (const [path, value] of pluginManifests(descriptor))
     files.set(path, await json(value));
   if (descriptor.mod)
-    for (const [path, bytes] of modFiles(root)) files.set(path, bytes);
+    for (const [path, bytes] of modFiles(root))
+      files.set(path, await modSource(path, bytes));
 }
 
 function libraryFiles(descriptor, files) {

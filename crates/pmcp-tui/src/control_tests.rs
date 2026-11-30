@@ -54,7 +54,10 @@ fn control_is_the_lease_then_a_writable_attach_and_keys_flow_only_then() {
         }]
     );
     let scr = screen(&app, 160, 48);
-    assert!(scr.contains("CONTROL ON") && scr.contains("INPUT LIVE"), "{scr}");
+    assert!(
+        scr.contains("CONTROL ON") && scr.contains("INPUT LIVE"),
+        "{scr}"
+    );
     // The lease is renewed every sixth list refresh while held.
     let renewals: usize = (0..12)
         .map(|_| app.update(Event::Sessions(app.sessions.clone())).len())

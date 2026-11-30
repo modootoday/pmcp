@@ -53,7 +53,9 @@ impl CopyMode {
 
     pub fn scroll_down(&mut self, n: usize, view_height: usize) -> bool {
         let last = self.lines.len().saturating_sub(1);
-        if self.cursor_row >= last && self.top + view_height.saturating_sub(1).max(1) >= self.lines.len() {
+        if self.cursor_row >= last
+            && self.top + view_height.saturating_sub(1).max(1) >= self.lines.len()
+        {
             return true;
         }
         self.cursor_row = (self.cursor_row + n).min(last);
@@ -134,11 +136,7 @@ impl CopyMode {
 
     fn selected_text(&self) -> String {
         let Some((ar, _)) = self.anchor else {
-            return self
-                .lines
-                .get(self.cursor_row)
-                .cloned()
-                .unwrap_or_default();
+            return self.lines.get(self.cursor_row).cloned().unwrap_or_default();
         };
         let (start, end) = if ar <= self.cursor_row {
             (ar, self.cursor_row)
@@ -264,9 +262,8 @@ impl CopyMode {
         } else {
             " [j/k scroll | / search | v select | y copy | q exit]".to_string()
         };
-        let header = format!(
-            "[COPY MODE] {target_name} [{scroll_from_bottom}/{total}]{search_tag}"
-        );
+        let header =
+            format!("[COPY MODE] {target_name} [{scroll_from_bottom}/{total}]{search_tag}");
         let mut out = Vec::with_capacity(view_height);
         out.push(Line::from(Span::styled(
             header,
