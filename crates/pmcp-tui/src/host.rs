@@ -246,6 +246,10 @@ impl PtyHost {
                 role,
                 git_branch: None,
                 git_pill: None,
+                humans: o["humans"].as_u64().map(|n| n as usize),
+                state_source: o["state_source"].as_str().map(String::from),
+                active_tool: o["active_tool"].as_str().map(String::from),
+                waiting_reason: o["waiting_reason"].as_str().map(String::from),
                 id,
             });
         }

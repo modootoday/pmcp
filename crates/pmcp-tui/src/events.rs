@@ -24,6 +24,10 @@ pub struct SessionInfo {
     pub role: Option<String>,
     pub git_branch: Option<String>,
     pub git_pill: Option<String>,
+    pub humans: Option<usize>,
+    pub state_source: Option<String>,
+    pub active_tool: Option<String>,
+    pub waiting_reason: Option<String>,
 }
 
 // The tmux workspace's control phases; only Controlled lets keys reach the session.

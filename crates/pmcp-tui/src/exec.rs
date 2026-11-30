@@ -240,7 +240,16 @@ fn acquire(host: &PtyHost, id: &str) -> Event {
     if seen["ok"] != true {
         return Event::ControlFailed(failure("control", &seen));
     }
-    if let Some(f) = busy(seen["busy"].as_str()) {
+    let authoritative = matches!(
+        seen["state_source"].as_str(),
+        Some("hook" | "hook+screen" | "channel")
+    );
+    let busy_reason = if authoritative {
+        (seen["status"].as_str() == Some("busy")).then_some("hook_working")
+    } else {
+        seen["busy"].as_str()
+    };
+    if let Some(f) = busy(busy_reason) {
         return Event::ControlFailed(f);
     }
     let token = token();

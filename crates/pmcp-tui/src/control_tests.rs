@@ -205,3 +205,135 @@ fn history_and_mailbox_panels_scroll_and_return_without_typing() {
     assert!(shown.contains("MAILBOX / metadata only") && shown.contains("m1 thread=t1"));
     assert!(keys(&mut app, "x").is_empty());
 }
+
+#[test]
+fn clicking_take_control_button_on_wide_pane_acquires_and_release_clicks_back() {
+    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    let mut app = App::new(240, 50);
+    let mut s = session("m", true, true);
+    s.cols = 120;
+    s.rows = 40;
+    app.update(Event::Sessions(vec![s]));
+
+    let scr = screen(&app, 240, 50);
+    let (btn_y, btn_line) = scr
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("[Click / Ctrl-g c: Take Control]"))
+        .expect("take control button must be rendered");
+    let btn_x = btn_line
+        .find("[Click / Ctrl-g c: Take Control]")
+        .map(|byte_idx| btn_line[..byte_idx].chars().count() as u16)
+        .unwrap();
+
+    // Clicking empty border on the far right should not trigger control.
+    let miss = app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: 185,
+        row: btn_y as u16,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert!(miss.is_empty(), "{miss:?}");
+
+    // Clicking directly on the rendered Take Control label must emit Acquire.
+    let hit = app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: btn_x + 4,
+        row: btn_y as u16,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(hit, vec![Effect::Acquire { id: "m".into() }]);
+
+    app.update(Event::Leased { token: "t".into() });
+    app.update(Event::Writable { serial: 2 });
+    assert_eq!(app.phase, Phase::Controlled);
+
+    let scr2 = screen(&app, 240, 50);
+    let (rel_y, rel_line) = scr2
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("LEASE ACTIVE [Ctrl-g r / Click: Release]"))
+        .expect("release button must be rendered");
+    let rel_x = rel_line
+        .find("LEASE ACTIVE")
+        .map(|byte_idx| rel_line[..byte_idx].chars().count() as u16)
+        .unwrap();
+    let rel = app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: rel_x + 2,
+        row: rel_y as u16,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert!(
+        rel.iter()
+            .any(|e| matches!(e, Effect::Release { id, .. } if id == "m")),
+        "{rel:?}"
+    );
+}
+
+#[test]
+fn sole_viewer_auto_resizes_after_external_detach_and_never_shrinks_on_release() {
+    let mut app = App::new(200, 50);
+    let (want_cols, want_rows) = app.pane().unwrap();
+    assert!(want_cols > 120);
+
+    // While an external tmux attacher is present (humans=1), read-only observe does not resize.
+    let mut shared = session("w1", true, true);
+    shared.cols = 120;
+    shared.rows = 40;
+    shared.humans = Some(1);
+    let initial = app.update(Event::Sessions(vec![shared.clone()]));
+    assert_eq!(initial, vec![attach("w1", 1)]);
+
+    // External tmux pane detaches (humans drops to 0); pmcp-tui becomes sole viewer and fits pane.
+    let mut solo = shared;
+    solo.humans = Some(0);
+    solo.status = "busy".into();
+    solo.state_source = Some("hook".into());
+    solo.active_tool = Some("Bash".into());
+    let fitted = app.update(Event::Sessions(vec![solo.clone()]));
+    assert_eq!(
+        fitted,
+        vec![Effect::ResizePty {
+            id: "w1".into(),
+            cols: want_cols,
+            rows: want_rows,
+        }]
+    );
+
+    // HUD surfaces active_tool and authoritative hook state_source.
+    let scr = screen(&app, 200, 50);
+    assert!(scr.contains("tool:Bash"), "{scr}");
+    assert!(scr.contains("[hook]"), "{scr}");
+
+    // Terminal resize in OBSERVE mode resizes the sole-viewer session.
+    let resized = app.update(Event::Resize {
+        cols: 220,
+        rows: 54,
+    });
+    let (new_cols, new_rows) = app.pane().unwrap();
+    assert_eq!(
+        resized,
+        vec![Effect::ResizePty {
+            id: "w1".into(),
+            cols: new_cols,
+            rows: new_rows,
+        }]
+    );
+
+    // Taking control and releasing does not shrink the sole-viewer session back to 120x40.
+    solo.cols = new_cols;
+    solo.rows = new_rows;
+    solo.status = "idle".into();
+    solo.active_tool = None;
+    app.update(Event::Sessions(vec![solo]));
+    assert_eq!(keys(&mut app, "^c"), vec![Effect::Acquire { id: "w1".into() }]);
+    app.update(Event::Leased { token: "t".into() });
+    app.update(Event::Writable { serial: 2 });
+    let released = keys(&mut app, "^r");
+    assert!(
+        !released.iter().any(|e| matches!(e, Effect::ResizePty { .. })),
+        "sole viewer release must not shrink session: {released:?}"
+    );
+}

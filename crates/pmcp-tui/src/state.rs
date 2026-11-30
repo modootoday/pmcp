@@ -265,6 +265,14 @@ impl App {
         self.pre_resize.clone()
     }
 
+    pub(crate) fn sole_viewer(&self, info: &SessionInfo) -> bool {
+        info.humans == Some(0)
+    }
+
+    pub(crate) fn should_auto_resize(&self, info: &SessionInfo) -> bool {
+        self.fit_width || self.sole_viewer(info)
+    }
+
     pub(crate) fn record_pre_resize(&mut self, id: &str) {
         if self
             .pre_resize
@@ -273,13 +281,24 @@ impl App {
         {
             return;
         }
-        if let Some(info) = self.sessions.iter().find(|s| s.id == id) {
+        if let Some(info) = self.sessions.iter().find(|s| s.id == id)
+            && !self.sole_viewer(info)
+        {
             self.pre_resize = Some((id.to_string(), info.cols, info.rows));
         }
     }
 
     pub(crate) fn restore_pre_resize(&mut self, id: &str) -> Option<Effect> {
         let (sid, cols, rows) = self.pre_resize.take_if(|(sid, _, _)| sid == id)?;
+        // Never shrink back to a detached external viewer's stale size once pmcp-tui is sole viewer.
+        if self
+            .sessions
+            .iter()
+            .find(|s| s.id == sid)
+            .is_some_and(|s| self.sole_viewer(s))
+        {
+            return None;
+        }
         Some(Effect::ResizePty {
             id: sid,
             cols,
@@ -573,8 +592,25 @@ impl App {
             .cloned();
         let same = self.attached.as_ref().map(|a| &a.id) == target.as_ref();
         if same {
-            if let (Some(p), Some(s)) = (self.parser.as_mut(), &info) {
-                screen::resize(p, s.rows, s.cols);
+            if let Some(s) = &info {
+                if self.phase == Phase::ReadOnly
+                    && s.alive
+                    && self.should_auto_resize(s)
+                    && let Some((cols, rows)) = self.pane()
+                    && (s.cols, s.rows) != (cols, rows)
+                {
+                    self.record_pre_resize(&s.id);
+                    if let Some(p) = self.parser.as_mut() {
+                        screen::resize(p, rows, cols);
+                    }
+                    effects.push(Effect::ResizePty {
+                        id: s.id.clone(),
+                        cols,
+                        rows,
+                    });
+                } else if let Some(p) = self.parser.as_mut() {
+                    screen::resize(p, s.rows, s.cols);
+                }
             }
             return effects;
         }
@@ -598,6 +634,10 @@ impl App {
         self.target = target;
         self.parser = None;
         if let Some(s) = info.filter(|s| s.alive) {
+            let should_fit = self.should_auto_resize(&s)
+                && self
+                    .pane()
+                    .is_some_and(|(cols, rows)| (s.cols, s.rows) != (cols, rows));
             self.serial += 1;
             self.parser = Some(screen::parser(s.rows, s.cols));
             self.attached = Some(Attached {
@@ -612,7 +652,7 @@ impl App {
                 size: None,
                 lease: None,
             });
-            if self.fit_width {
+            if should_fit {
                 effects.extend(self.fit_current_width());
             }
         }
@@ -745,7 +785,10 @@ impl App {
         let (Some((cols, rows)), Some(id)) = (self.pane(), self.target.clone()) else {
             return Vec::new();
         };
-        if self.phase != Phase::Controlled && !self.fit_width {
+        let auto_fit = self
+            .target_info()
+            .is_some_and(|s| s.alive && self.should_auto_resize(s));
+        if self.phase != Phase::Controlled && !auto_fit {
             return Vec::new();
         }
         self.record_pre_resize(&id);
@@ -1065,8 +1108,10 @@ impl App {
                 };
                 if let Some(outer) = p.panes.get(focus_idx).copied()
                     && y == outer.y + outer.height.saturating_sub(1)
-                    && x >= outer.x + outer.width.saturating_sub(36)
-                    && x < outer.x + outer.width
+                    && let Some((btn_start, btn_end)) =
+                        crate::summary::pane_control_hit(self, self.target_info(), outer, true)
+                    && x >= btn_start
+                    && x < btn_end
                 {
                     return if self.phase == Phase::Controlled {
                         self.act(crate::keys::Action::Release)
