@@ -21,6 +21,8 @@ pub struct SessionInfo {
     pub idle_ms: u64,
     pub last_activity: Option<String>,
     pub group: Option<String>,
+    pub role: Option<String>,
+    pub git_branch: Option<String>,
     pub git_pill: Option<String>,
 }
 

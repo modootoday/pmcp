@@ -17,7 +17,7 @@ fn controlled() -> App {
         id: "m".into(),
         serial: 2,
         read_only: false,
-        size: Some((119, 42)),
+        size: Some((118, 44)),
         lease: Some("t".into()),
     };
     assert_eq!(effects, vec![Effect::Detach { serial: 1 }, writable]);
@@ -53,13 +53,14 @@ fn control_is_the_lease_then_a_writable_attach_and_keys_flow_only_then() {
             bytes: b"a\rb".to_vec()
         }]
     );
-    assert!(screen(&app, 160, 48).contains("CONTROL READY / INPUT ON"));
+    let scr = screen(&app, 160, 48);
+    assert!(scr.contains("CONTROL ON") && scr.contains("INPUT LIVE"), "{scr}");
     // The lease is renewed every sixth list refresh while held.
     let renewals: usize = (0..12)
         .map(|_| app.update(Event::Sessions(app.sessions.clone())).len())
         .sum();
     assert_eq!(renewals, 2);
-    // A terminal resize resizes the controlled session to the new pane.
+    // A terminal resize resizes the controlled session to the new inner pane.
     let resized = app.update(Event::Resize {
         cols: 100,
         rows: 30,
@@ -68,8 +69,8 @@ fn control_is_the_lease_then_a_writable_attach_and_keys_flow_only_then() {
         resized,
         vec![Effect::ResizePty {
             id: "m".into(),
-            cols: 100,
-            rows: 29
+            cols: 98,
+            rows: 25
         }]
     );
 }
@@ -112,7 +113,11 @@ fn a_failed_release_is_control_unknown_and_blocks_input_until_retried() {
     assert!(keys(&mut app, "typed").is_empty());
     keys(&mut app, "^m");
     assert_eq!(app.failure.as_ref().unwrap().code, "control_unknown");
-    assert!(screen(&app, 160, 48).contains("CONTROL UNKNOWN / INPUT OFF"));
+    let scr = screen(&app, 160, 48);
+    assert!(
+        scr.contains("CONTROL UNKNOWN") && scr.contains("INPUT OFF"),
+        "{scr}"
+    );
     let retry = keys(&mut app, "^r");
     assert_eq!(
         retry,

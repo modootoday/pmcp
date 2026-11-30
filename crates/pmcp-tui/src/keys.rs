@@ -96,6 +96,10 @@ impl Keys {
         }
     }
 
+    pub fn is_armed(&self) -> bool {
+        self.pending
+    }
+
     fn is_prefix(&self, k: &KeyEvent) -> bool {
         k.code == KeyCode::Char(self.prefix) && k.modifiers.contains(KeyModifiers::CONTROL)
     }
@@ -105,7 +109,7 @@ impl Keys {
             return None;
         }
         if k.code == KeyCode::F(1) && k.modifiers.is_empty() {
-            return Some(Action::Help);
+            return Some(Action::Palette);
         }
         if k.code == KeyCode::F(2) && k.modifiers.is_empty() {
             return Some(Action::SystemMonitor);
@@ -115,12 +119,13 @@ impl Keys {
         }
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         match k.code {
-            KeyCode::Char('0') if !shift => Some(Action::Main),
+            KeyCode::Char('0') | KeyCode::Home if !shift => Some(Action::Main),
             KeyCode::Char(c @ '1'..='9') if !shift => {
                 Some(Action::Observe(Some(c as usize - '0' as usize)))
             }
             KeyCode::Char('a') if !shift => Some(Action::ApprovalQueue),
             KeyCode::Char('p') if !shift => Some(Action::Palette),
+            KeyCode::Char(';') if !shift => Some(Action::LastWorker),
             KeyCode::Left if shift => Some(Action::Resize(ResizeDir::Left)),
             KeyCode::Right if shift => Some(Action::Resize(ResizeDir::Right)),
             KeyCode::Up if shift => Some(Action::Resize(ResizeDir::Up)),
@@ -211,16 +216,37 @@ c control; r release; v/- split; z zoom; f wall; o focus; l lock; h history; b m
 g management; d detach; ! dismiss; double Ctrl-g forwards native Ctrl-g";
 
 pub const HELP_LINES: &[&str] = &[
-    "KEYMAP HELP (Esc, q or Ctrl-g ? closes)",
+    "KEYMAP & ACCESSIBILITY HELP (Esc, q, ? or Ctrl-g ? closes)",
     "",
-    "Navigation:  Ctrl-g m / Alt+0 main | Ctrl-g 1-9 / Alt+1-9 worker | Ctrl-g w next | Ctrl-g o / Alt+Arrows focus",
-    "Approvals:   Ctrl-g a / Alt+a Approval Queue | Ctrl-g j jump to next [DIALOG]",
-    "Control:     Ctrl-g c acquire input control | Ctrl-g r release control",
-    "Layout:      Ctrl-g v vertical split | Ctrl-g - horizontal split | Ctrl-g z zoom | Ctrl-g f 2x2 wall",
-    "Resize:      Ctrl-g Arrows / H J K L / Alt+Shift+Arrows resize dock or split ratio",
-    "Panels:      Ctrl-g p palette | Ctrl-g s swap | Ctrl-g n spawn | Ctrl-g x ops | Ctrl-g D diff | F2 / i sysmon",
-    "Display:     Ctrl-g I toggle IDLE | Ctrl-g G group | Ctrl-g T theme | Ctrl-g h/b/g history/mailbox/mgr",
-    "System:      Ctrl-g l toggle Alt+ Lock | Ctrl-g d detach | Ctrl-g ! dismiss | Ctrl-g Ctrl-g literal",
+    "NAVIGATION (0..N):",
+    "  Alt+Up / Alt+Down   Browse all Fleet sessions 0..N (slot 0 MAIN + workers)",
+    "  Alt+0  / Alt+Home   Jump straight to slot 0 (MAIN) | Ctrl-g m",
+    "  Alt+;  / Ctrl-g ;   Toggle previous desk and restore scroll offset",
+    "  Alt+1..9 / Ctrl-g w Observe worker 1..9 or cycle next worker",
+    "  Space  / Ctrl-g I   Fold or unfold the IDLE Fleet bucket",
+    "",
+    "CONTROL & SAFETY:",
+    "  Ctrl-g c            Take writable control (OBSERVE -> CONTROL ON)",
+    "  Ctrl-g r            Release control lease (back to OBSERVE / INPUT OFF)",
+    "  Rule                Sessions start OBSERVE / INPUT OFF; zero auto-replay",
+    "",
+    "MODALS & LAYOUT:",
+    "  Alt+a / Ctrl-g a    Approval Queue (Enter focuses high-risk in native pane)",
+    "  F1 / Ctrl-g p       Command Palette | Ctrl-g j jump to next [DIALOG]",
+    "  F2 / Ctrl-g i       System & Fleet Monitor (s cycle sort | Enter focus)",
+    "  Ctrl-g v / - / z / f Dual Vertical / Horizontal / Zoom / 2x2 Wall",
+    "  Ctrl-g [ / D / b / h Copy Mode / Git Diff / Mailbox / History",
+    "  Ctrl-g s / n / x    Swap Provider / Spawn Worker / Lifecycle Menu",
+    "",
+    "MOUSE & CLIPBOARD:",
+    "  Single click        Observe Fleet row 0..N, click bottom pills or [!] badge",
+    "  Double click        Focus row and acquire CONTROL ON lease",
+    "  Drag divider / pane Resize sidebar divider; drag inner pane for OSC 52 copy",
+    "",
+    "ACCESSIBILITY:",
+    "  Ctrl-g T            Cycle theme: dark -> light -> high-contrast -> ansi16",
+    "  CLI / Env           --ascii-borders | --reduce-motion | NO_COLOR=1",
+    "  Ctrl-g l / d / !    Lock Alt+ shortcuts | Detach cleanly | Dismiss error",
 ];
 
 #[cfg(test)]
@@ -234,14 +260,17 @@ mod tests {
     #[test]
     fn the_prefix_picks_one_action_and_twice_forwards_itself() {
         let mut k = Keys::default();
+        assert!(!k.is_armed());
         let plain = key('x', KeyModifiers::NONE);
         assert_eq!(k.feed(plain), Outcome::Forward(plain));
         let prefix = key('g', KeyModifiers::CONTROL);
         assert_eq!(k.feed(prefix), Outcome::Nothing);
+        assert!(k.is_armed());
         assert_eq!(
             k.feed(key('2', KeyModifiers::NONE)),
             Outcome::Action(Action::Observe(Some(2)))
         );
+        assert!(!k.is_armed());
         // The prefix lasts for one key only.
         assert_eq!(
             k.feed(key('c', KeyModifiers::NONE)),
@@ -276,6 +305,14 @@ mod tests {
             Outcome::Action(Action::Main)
         );
         assert_eq!(
+            k.feed(KeyEvent::new(KeyCode::Home, KeyModifiers::ALT)),
+            Outcome::Action(Action::Main)
+        );
+        assert_eq!(
+            k.feed(key(';', KeyModifiers::ALT)),
+            Outcome::Action(Action::LastWorker)
+        );
+        assert_eq!(
             k.feed(key('3', KeyModifiers::ALT)),
             Outcome::Action(Action::Observe(Some(3)))
         );
@@ -285,7 +322,11 @@ mod tests {
         );
         assert_eq!(
             k.feed(KeyEvent::new(KeyCode::F(1), KeyModifiers::NONE)),
-            Outcome::Action(Action::Help)
+            Outcome::Action(Action::Palette)
+        );
+        assert_eq!(
+            k.feed(KeyEvent::new(KeyCode::F(2), KeyModifiers::NONE)),
+            Outcome::Action(Action::SystemMonitor)
         );
         // Lock passes Alt+ keys verbatim.
         k.locked = true;

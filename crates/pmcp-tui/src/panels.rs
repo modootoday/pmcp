@@ -87,7 +87,11 @@ impl App {
     }
 
     fn page(&self) -> usize {
-        self.pane().map_or(20, |(_, rows)| rows as usize).max(1)
+        let compact = crate::layout::plan_with(self.cols, self.rows, self.layout)
+            .is_ok_and(|p| p.tab_strip.is_some());
+        crate::layout::large_modal_inner(self.cols, self.rows, compact)
+            .height
+            .max(1) as usize
     }
 
     pub(crate) fn panel_key(&mut self, k: KeyEvent) -> Vec<Effect> {

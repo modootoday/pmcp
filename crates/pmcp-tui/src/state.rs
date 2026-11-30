@@ -2,15 +2,23 @@ use crate::copy_mode::{CopyMode, CopyOutcome};
 pub use crate::events::{Effect, Event, Failure, Panel, Phase, SessionInfo};
 use crate::input;
 use crate::keys::{KeymapPreset, Keys, Outcome};
-use crate::layout::{LayoutConfig, LayoutKind, plan_with};
+use crate::layout::{
+    LayoutConfig, LayoutKind, MAX_DOCK_COLS, MIN_DOCK_COLS, dock_sections, pane_inner, plan_with,
+};
 use crate::modals::{
     LifecycleModal, LifecycleOp, LifecycleOutcome, PaletteModal, PaletteOutcome, SpawnModal,
     SpawnOutcome, SwapModal, SwapOutcome,
 };
 use crate::screen;
-use crate::sysmon::{SparklineHistory, SystemSnapshot};
+use crate::summary::{
+    FleetHit, bottom_bar_line, compact_tab_strip, fleet_hit_at, top_bar_line,
+};
+use crate::sysmon::{SparklineHistory, SysmonSort, SystemSnapshot, sorted_agents};
 use crate::theme::{GroupBy, ThemeKind};
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::time::{Duration, Instant};
+
+const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
 
 // The whole workspace as data: events in, effects out. The terminal, pmcp-pty and the pmcp CLI
 // are reached only through effects, so tests drive every transition without either.
@@ -53,6 +61,9 @@ pub struct App {
     pub fit_width: bool,
     pub mouse_enabled: bool,
     pub notify_on_dialog: bool,
+    pub ascii_borders: bool,
+    pub reduce_motion: bool,
+    pub no_color: bool,
     pub copy_mode: Option<CopyMode>,
     pub palette: Option<PaletteModal>,
     pub swap_modal: Option<SwapModal>,
@@ -68,6 +79,8 @@ pub struct App {
     pub sysmon: Option<SystemSnapshot>,
     pub sysmon_history: SparklineHistory,
     pub sysmon_selected: usize,
+    pub sysmon_sort: SysmonSort,
+    pub last_dock_scroll: Option<usize>,
     pub event_ticker: VecDeque<String>,
     pub keys: Keys,
     pub(crate) attached: Option<Attached>,
@@ -78,6 +91,9 @@ pub struct App {
     pub(crate) pre_resize: Option<(String, u16, u16)>,
     pub(crate) prev_dialogs: BTreeSet<String>,
     pub(crate) ticks: u32,
+    pub(crate) last_fleet_click: Option<(String, Instant)>,
+    pub(crate) dragging_dock_border: bool,
+    pub(crate) pane_drag: Option<((usize, usize), (usize, usize))>,
 }
 
 impl App {
@@ -109,6 +125,9 @@ impl App {
             fit_width: false,
             mouse_enabled: true,
             notify_on_dialog: false,
+            ascii_borders: false,
+            reduce_motion: false,
+            no_color: false,
             copy_mode: None,
             palette: None,
             swap_modal: None,
@@ -124,6 +143,8 @@ impl App {
             sysmon: None,
             sysmon_history: SparklineHistory::default(),
             sysmon_selected: 0,
+            sysmon_sort: SysmonSort::Rss,
+            last_dock_scroll: None,
             event_ticker: VecDeque::new(),
             keys: Keys::default(),
             attached: None,
@@ -134,6 +155,9 @@ impl App {
             pre_resize: None,
             prev_dialogs: BTreeSet::new(),
             ticks: 0,
+            last_fleet_click: None,
+            dragging_dock_border: false,
+            pane_drag: None,
         }
     }
 
@@ -143,6 +167,15 @@ impl App {
 
     pub fn main(&self) -> Option<&SessionInfo> {
         self.sessions.iter().find(|s| s.main)
+    }
+
+    pub fn fleet_order(&self) -> Vec<&SessionInfo> {
+        let mut out = Vec::with_capacity(self.sessions.len());
+        if let Some(m) = self.main() {
+            out.push(m);
+        }
+        out.extend(self.workers());
+        out
     }
 
     pub fn workers(&self) -> Vec<&SessionInfo> {
@@ -187,7 +220,8 @@ impl App {
             }
             _ => 0,
         };
-        p.panes.get(idx).copied().or(Some(p.main))
+        let outer = p.panes.get(idx).copied().unwrap_or(p.main);
+        Some(pane_inner(outer))
     }
 
     /// The focused pane's size, which a controlled session is resized to.
@@ -240,7 +274,9 @@ impl App {
                 Outcome::Forward(k) if self.panel == Panel::Help => {
                     if matches!(
                         k.code,
-                        crossterm::event::KeyCode::Esc | crossterm::event::KeyCode::Char('q')
+                        crossterm::event::KeyCode::Esc
+                            | crossterm::event::KeyCode::Char('q')
+                            | crossterm::event::KeyCode::Char('?')
                     ) {
                         self.panel = Panel::Native;
                     }
@@ -270,13 +306,17 @@ impl App {
                             .into_iter()
                             .collect()
                     }
-                    // Not holding control: q detaches cleanly; other keys go nowhere.
-                    _ if self.phase == Phase::ReadOnly
-                        && k.code == crossterm::event::KeyCode::Char('q')
-                        && k.modifiers.is_empty() =>
-                    {
-                        vec![Effect::Quit]
-                    }
+                    // Not holding control: q detaches cleanly, ? opens help, Space folds IDLE.
+                    _ if self.phase == Phase::ReadOnly && k.modifiers.is_empty() => match k.code {
+                        crossterm::event::KeyCode::Char('q') => vec![Effect::Quit],
+                        crossterm::event::KeyCode::Char('?') => {
+                            self.act(crate::keys::Action::Help)
+                        }
+                        crossterm::event::KeyCode::Char(' ') => {
+                            self.act(crate::keys::Action::ToggleIdleBucket)
+                        }
+                        _ => Vec::new(),
+                    },
                     _ => Vec::new(),
                 },
                 Outcome::Nothing => Vec::new(),
@@ -351,8 +391,10 @@ impl App {
             Event::GitPills(pills) => {
                 self.git_pills = pills;
                 for s in &mut self.sessions {
-                    if let Some(p) = self.git_pills.get(&s.id) {
-                        s.git_pill = Some(p.clone());
+                    if let Some(raw) = self.git_pills.get(&s.id) {
+                        let (br, pill) = split_git_entry(raw);
+                        s.git_branch = br;
+                        s.git_pill = pill;
                     }
                 }
                 Vec::new()
@@ -389,9 +431,11 @@ impl App {
         self.sessions = list;
         for s in &mut self.sessions {
             if s.git_pill.is_none()
-                && let Some(p) = self.git_pills.get(&s.id)
+                && let Some(raw) = self.git_pills.get(&s.id)
             {
-                s.git_pill = Some(p.clone());
+                let (br, pill) = split_git_entry(raw);
+                s.git_branch = br;
+                s.git_pill = pill;
             }
         }
         if self.phase != Phase::ReadOnly {
@@ -473,10 +517,11 @@ impl App {
         {
             effects.push(restore);
         }
-        if let Some(prev) = self.target_info().filter(|s| !s.main).map(|s| s.id.clone())
+        if let Some(prev) = self.target.clone()
             && Some(&prev) != target.as_ref()
         {
             self.last_worker = Some(prev);
+            self.last_dock_scroll = Some(self.dock_scroll);
         }
         self.target = target;
         self.parser = None;
@@ -843,32 +888,111 @@ impl App {
                     return Vec::new();
                 };
                 let (x, y) = (m.column, m.row);
+                // 1. Top bar clickable [!] dialog badge.
+                if y == p.top_bar.y
+                    && let (_, Some((d_start, d_end))) = top_bar_line(self, 0)
+                    && x >= d_start
+                    && x < d_end
+                {
+                    return self.act(crate::keys::Action::ApprovalQueue);
+                }
+                // 2. Bottom contextual hint pills.
+                if y == p.bottom_bar.y {
+                    let (_, hits) = bottom_bar_line(self);
+                    if let Some((_, _, act)) =
+                        hits.into_iter().find(|(s, e, _)| x >= *s && x < *e)
+                    {
+                        return self.act(act);
+                    }
+                    return Vec::new();
+                }
+                // 3. Compact <120 top tab strip 0..N.
+                if let Some(strip) = p.tab_strip
+                    && y == strip.y
+                {
+                    let (_, tabs) = compact_tab_strip(self);
+                    if let Some((_, _, id)) =
+                        tabs.into_iter().find(|(s, e, _)| x >= *s && x < *e)
+                    {
+                        return self.click_fleet_session(id);
+                    }
+                    return Vec::new();
+                }
+                // 4. Drag handle on sidebar left divider.
                 if let Some(dock) = p.dock
-                    && x >= dock.x
-                    && x < dock.x + dock.width
-                    && y > dock.y
+                    && (x == dock.x || x == dock.x.saturating_sub(1))
+                    && y >= dock.y
                     && y < dock.y + dock.height
                 {
-                    let row_idx = (y - dock.y - 1) as usize + self.dock_scroll;
-                    if let Some(id) = self.workers().get(row_idx).map(|w| w.id.clone()) {
-                        let pick = crate::keys::Action::Observe(Some(row_idx + 1));
-                        if self.workers().get(row_idx).is_some_and(|w| w.id == id) {
-                            return self.act(pick);
+                    self.dragging_dock_border = true;
+                    return Vec::new();
+                }
+                // 5. Unified FLEET sidebar rows 0..N & IDLE fold toggle.
+                if let Some(dock) = p.dock
+                    && x > dock.x
+                    && x < dock.x + dock.width
+                    && y >= dock.y
+                    && y < dock.y + dock.height
+                {
+                    let (fleet_rect, _) = dock_sections(dock);
+                    let fleet_inner = pane_inner(fleet_rect);
+                    if y >= fleet_inner.y && y < fleet_inner.y + fleet_inner.height {
+                        let rel_row = (y - fleet_inner.y) as usize;
+                        if let Some(hit) = fleet_hit_at(
+                            self,
+                            0,
+                            fleet_inner.height as usize,
+                            fleet_inner.width as usize,
+                            rel_row,
+                        ) {
+                            match hit {
+                                FleetHit::IdleToggle => {
+                                    return self.act(crate::keys::Action::ToggleIdleBucket);
+                                }
+                                FleetHit::Session(id) => {
+                                    return self.click_fleet_session(id);
+                                }
+                            }
                         }
                     }
                     return Vec::new();
                 }
-                if self.panel == Panel::CopyMode
-                    && let Some(rect) = p.panes.first()
-                    && x >= rect.x
-                    && x < rect.x + rect.width
-                    && y >= rect.y
-                    && y < rect.y + rect.height
-                    && let Some(cm) = self.copy_mode.as_mut()
+                // 6. Focused pane bottom border [Take Control] / [Release] button.
+                let focus_idx = if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    self.focused_slot.min(p.panes.len().saturating_sub(1))
+                } else {
+                    0
+                };
+                if let Some(outer) = p.panes.get(focus_idx).copied()
+                    && y == outer.y + outer.height.saturating_sub(1)
+                    && x >= outer.x + outer.width.saturating_sub(36)
+                    && x < outer.x + outer.width
                 {
-                    cm.click_row((y - rect.y) as usize, (x - rect.x) as usize);
-                    return Vec::new();
+                    return if self.phase == Phase::Controlled {
+                        self.act(crate::keys::Action::Release)
+                    } else {
+                        self.act(crate::keys::Action::Control)
+                    };
                 }
+                // 7. Inside Copy Mode inner pane (never borders).
+                if self.panel == Panel::CopyMode
+                    && let Some(outer) = p.panes.get(focus_idx).copied()
+                {
+                    let inner = pane_inner(outer);
+                    if x >= inner.x
+                        && x < inner.x + inner.width
+                        && y >= inner.y
+                        && y < inner.y + inner.height
+                        && let Some(cm) = self.copy_mode.as_mut()
+                    {
+                        cm.click_row((y - inner.y) as usize, (x - inner.x) as usize);
+                        return Vec::new();
+                    }
+                }
+                // 8. Dual-pane click-to-focus or inner-pane border-clean drag selection.
                 if matches!(
                     self.layout.kind,
                     LayoutKind::DualVertical | LayoutKind::DualHorizontal
@@ -885,31 +1009,124 @@ impl App {
                         }
                     }
                 }
+                if self.panel == Panel::Native
+                    && self.layout.kind != LayoutKind::Wall
+                    && let Some(outer) = p.panes.get(focus_idx).copied()
+                {
+                    let inner = pane_inner(outer);
+                    if x >= inner.x
+                        && x < inner.x + inner.width
+                        && y >= inner.y
+                        && y < inner.y + inner.height
+                    {
+                        let pos = ((y - inner.y) as usize, (x - inner.x) as usize);
+                        self.pane_drag = Some((pos, pos));
+                    }
+                }
                 Vec::new()
             }
             MouseEventKind::Drag(MouseButton::Left) => {
+                if self.dragging_dock_border {
+                    let target_w = self.cols.saturating_sub(m.column);
+                    self.layout.dock_cols =
+                        Some(target_w.clamp(MIN_DOCK_COLS, MAX_DOCK_COLS));
+                    return self.resized();
+                }
+                let Ok(p) = plan_with(self.cols, self.rows, self.layout) else {
+                    return Vec::new();
+                };
+                let focus_idx = if matches!(
+                    self.layout.kind,
+                    LayoutKind::DualVertical | LayoutKind::DualHorizontal
+                ) {
+                    self.focused_slot.min(p.panes.len().saturating_sub(1))
+                } else {
+                    0
+                };
+                let Some(outer) = p.panes.get(focus_idx).copied() else {
+                    return Vec::new();
+                };
+                let inner = pane_inner(outer);
+                let rel_y = m
+                    .row
+                    .saturating_sub(inner.y)
+                    .min(inner.height.saturating_sub(1)) as usize;
+                let rel_x = m
+                    .column
+                    .saturating_sub(inner.x)
+                    .min(inner.width.saturating_sub(1)) as usize;
                 if self.panel == Panel::CopyMode
-                    && let Ok(p) = plan_with(self.cols, self.rows, self.layout)
-                    && let Some(rect) = p.panes.first()
                     && let Some(cm) = self.copy_mode.as_mut()
                 {
-                    let rel_y = m.row.saturating_sub(rect.y) as usize;
-                    let rel_x = m.column.saturating_sub(rect.x) as usize;
                     cm.drag_to(rel_y, rel_x);
+                } else if let Some((start, _)) = self.pane_drag {
+                    self.pane_drag = Some((start, (rel_y, rel_x)));
                 }
                 Vec::new()
             }
             MouseEventKind::Up(MouseButton::Left) => {
+                self.dragging_dock_border = false;
                 if self.panel == Panel::CopyMode
                     && let Some(cm) = self.copy_mode.as_mut()
                     && let Some(text) = cm.finish_drag_copy()
                 {
                     return vec![Effect::CopyClipboard(text)];
                 }
+                if let Some((start, end)) = self.pane_drag.take()
+                    && start != end
+                    && let Some(p) = self.parser.as_ref()
+                {
+                    let text = extract_screen_selection(p.screen(), start, end);
+                    if !text.is_empty() {
+                        self.notice = Some(format!(
+                            "Copied {} chars via OSC 52",
+                            text.chars().count()
+                        ));
+                        return vec![Effect::CopyClipboard(text)];
+                    }
+                }
                 Vec::new()
             }
             _ => Vec::new(),
         }
+    }
+
+    fn click_fleet_session(&mut self, id: String) -> Vec<Effect> {
+        let now = Instant::now();
+        let double = self
+            .last_fleet_click
+            .as_ref()
+            .is_some_and(|(prev, ts)| prev == &id && now.duration_since(*ts) <= DOUBLE_CLICK_WINDOW);
+        self.last_fleet_click = Some((id.clone(), now));
+        self.panel = Panel::Native;
+        if double {
+            return self.focus_and_control(id);
+        }
+        self.observe_session(id)
+    }
+
+    pub(crate) fn observe_session(&mut self, id: String) -> Vec<Effect> {
+        if self.phase != Phase::ReadOnly {
+            self.pending_focus_control = None;
+            if matches!(self.phase, Phase::Controlled | Phase::Connecting) {
+                // Step back to observe first on any lease-held session.
+                return self.begin_release(None);
+            }
+        }
+        let is_main = self.main().is_some_and(|m| m.id == id);
+        if is_main {
+            return self.act(crate::keys::Action::Main);
+        }
+        if matches!(
+            self.layout.kind,
+            LayoutKind::DualVertical | LayoutKind::DualHorizontal
+        ) {
+            self.dual_worker = Some(id.clone());
+            self.focused_slot = 1;
+        }
+        let mut effects = self.retarget(Some(id));
+        effects.extend(self.sync_extra_slots());
+        effects
     }
 
     pub(crate) fn push_ticker(&mut self, msg: String) {
@@ -945,6 +1162,10 @@ impl App {
         let count = self.sysmon.as_ref().map_or(0, |s| s.agents.len());
         match k.code {
             KeyCode::Esc | KeyCode::Char('q') => self.panel = Panel::Native,
+            KeyCode::Char('s') => {
+                self.sysmon_sort = self.sysmon_sort.next();
+                self.sysmon_selected = 0;
+            }
             KeyCode::Up | KeyCode::Char('k') => {
                 self.sysmon_selected = self.sysmon_selected.saturating_sub(1);
             }
@@ -952,12 +1173,11 @@ impl App {
                 self.sysmon_selected = (self.sysmon_selected + 1).min(count - 1);
             }
             KeyCode::Enter => {
-                if let Some(id) = self
-                    .sysmon
-                    .as_ref()
-                    .and_then(|s| s.agents.get(self.sysmon_selected))
-                    .map(|a| a.id.clone())
-                {
+                let id = self.sysmon.as_ref().and_then(|snap| {
+                    let rows = sorted_agents(snap, &self.sessions, self.sysmon_sort);
+                    rows.get(self.sysmon_selected).map(|a| a.id.clone())
+                });
+                if let Some(id) = id {
                     self.panel = Panel::Native;
                     let mut effects = self.retarget(Some(id));
                     effects.extend(self.sync_extra_slots());
@@ -968,6 +1188,54 @@ impl App {
         }
         Vec::new()
     }
+}
+
+fn split_git_entry(raw: &str) -> (Option<String>, Option<String>) {
+    if let Some((branch, pill)) = raw.split_once('|') {
+        (
+            (!branch.is_empty()).then(|| branch.to_string()),
+            (!pill.is_empty()).then(|| pill.to_string()),
+        )
+    } else {
+        (None, (!raw.is_empty()).then(|| raw.to_string()))
+    }
+}
+
+pub(crate) fn extract_screen_selection(
+    screen: &vt100::Screen,
+    a: (usize, usize),
+    b: (usize, usize),
+) -> String {
+    let ((r0, c0), (r1, c1)) = if a <= b { (a, b) } else { (b, a) };
+    let (srows, scols) = screen.size();
+    let max_r = r1.min(srows.get().saturating_sub(1) as usize);
+    let mut out = Vec::new();
+    for r in r0..=max_r {
+        let col_start = if r == r0 { c0 } else { 0 };
+        let col_end = if r == max_r {
+            c1.min(scols.get().saturating_sub(1) as usize)
+        } else {
+            scols.get().saturating_sub(1) as usize
+        };
+        if col_start > col_end {
+            out.push(String::new());
+            continue;
+        }
+        let mut line = String::new();
+        for c in col_start..=col_end {
+            if let Some(cell) = screen.cell(r as u16, c as u16)
+                && !cell.is_wide_continuation()
+            {
+                if cell.has_contents() {
+                    line.push_str(cell.contents());
+                } else {
+                    line.push(' ');
+                }
+            }
+        }
+        out.push(line.trim_end().to_string());
+    }
+    out.join("\n")
 }
 
 const WRITER_LOST: &str =

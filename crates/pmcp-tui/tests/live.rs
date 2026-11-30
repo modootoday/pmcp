@@ -64,11 +64,17 @@ fn pmcp_pty_hosts_the_tui_which_shows_main_switches_to_a_worker_and_detaches() {
         .req(json!({ "op": "turn", "id": worker, "text": "from the worker", "timeout_ms": 10000 }));
     assert_eq!(typed["outcome"], "completed", "{typed}");
     let tui = host.tui();
-    let first = host.wait_screen(&tui, "OBSERVE / INPUT OFF");
-    assert!(first.contains("MAIN m | OBSERVE / INPUT OFF"), "{first}");
+    let first = host.wait_screen(&tui, "INPUT OFF");
+    assert!(
+        first.contains("MAIN: m") && first.contains("OBSERVE"),
+        "{first}"
+    );
     host.press(&tui, "1");
     let shown = host.wait_screen(&tui, "echo: from the worker");
-    assert!(shown.contains("WORKER w | OBSERVE / INPUT OFF"), "{shown}");
+    assert!(
+        shown.contains("w (fake)") && shown.contains("OBSERVE") && shown.contains("INPUT OFF"),
+        "{shown}"
+    );
     // Typing into the view reaches no session while it is read-only.
     host.type_into(&tui, "should not arrive");
     std::thread::sleep(Duration::from_millis(500));

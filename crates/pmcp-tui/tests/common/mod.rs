@@ -114,7 +114,7 @@ impl Host {
         let r = self
             .req(json!({ "op": "spawn", "name": "tui", "argv": argv, "cols": 160, "rows": 48 }));
         let id = r["id"].as_str().unwrap().to_string();
-        self.wait_screen(&id, "WORKERS / observe only");
+        self.wait_screen(&id, "FLEET (");
         id
     }
 

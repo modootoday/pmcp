@@ -341,38 +341,37 @@ impl App {
                 effects
             }
             Action::DockStep(delta) => {
-                if matches!(
-                    self.layout.kind,
-                    LayoutKind::DualHorizontal | LayoutKind::Wall
-                ) && delta.abs() == 1
-                {
-                    return self.run(Action::FocusNextPane);
-                }
                 self.panel = Panel::Native;
-                let workers = self.workers();
-                if workers.is_empty() {
+                let fleet = self.fleet_order();
+                if fleet.is_empty() {
                     return Vec::new();
                 }
-                let cur = workers
+                let cur = fleet
                     .iter()
-                    .position(|w| Some(&w.id) == self.target.as_ref());
+                    .position(|s| Some(&s.id) == self.target.as_ref());
                 let next = match cur {
-                    Some(i) => (i as isize + delta).clamp(0, (workers.len() - 1) as isize) as usize,
+                    Some(i) => (i as isize + delta).clamp(0, (fleet.len() - 1) as isize) as usize,
                     None => {
                         if delta < 0 {
-                            workers.len() - 1
+                            fleet.len() - 1
                         } else {
                             0
                         }
                     }
                 };
-                let id = workers[next].id.clone();
+                let picked = fleet[next];
+                let id = picked.id.clone();
+                let is_main = picked.main;
                 if matches!(
                     self.layout.kind,
                     LayoutKind::DualVertical | LayoutKind::DualHorizontal
                 ) {
-                    self.dual_worker = Some(id.clone());
-                    self.focused_slot = 1;
+                    if is_main {
+                        self.focused_slot = 0;
+                    } else {
+                        self.dual_worker = Some(id.clone());
+                        self.focused_slot = 1;
+                    }
                 }
                 let mut effects = self.retarget(Some(id));
                 effects.extend(self.sync_extra_slots());
@@ -387,18 +386,27 @@ impl App {
                     return self.fail(
                         "observe",
                         "no_last_worker",
-                        "No previous worker to toggle to.",
+                        "No previous desk to toggle to.",
                     );
                 };
+                let restore_scroll = self.last_dock_scroll;
                 self.panel = Panel::Native;
+                let is_main = self.main().is_some_and(|m| m.id == id);
                 if matches!(
                     self.layout.kind,
                     LayoutKind::DualVertical | LayoutKind::DualHorizontal
                 ) {
-                    self.dual_worker = Some(id.clone());
-                    self.focused_slot = 1;
+                    if is_main {
+                        self.focused_slot = 0;
+                    } else {
+                        self.dual_worker = Some(id.clone());
+                        self.focused_slot = 1;
+                    }
                 }
                 let mut effects = self.retarget(Some(id));
+                if let Some(sc) = restore_scroll {
+                    self.dock_scroll = sc;
+                }
                 effects.extend(self.sync_extra_slots());
                 effects
             }

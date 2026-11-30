@@ -22,12 +22,11 @@ const USAGE: &str =
     "usage: pmcp-tui [--socket <path>] [--host <name>] [--label k=v]... [--main <id|name>]
                 [--keymap default|tmux] [--prefix <char>] [--control|--auto-control-main|--no-auto-control-main]
                 [--fit-width] [--mouse|--no-mouse] [--theme dark|light|high-contrast|ansi16]
-                [--group-by status|team|runtime] [--kitty-keys] [--notify]
-                [--mailbox-config <pmcp.toml> --actor-file <file>]
-Shows the sessions a pmcp-pty host runs: main on the left, workers in the dock. --host keeps
-the sessions of one approved [host] (label pmcp.host). The socket defaults to pmcp-pty's own
-(PMCP_PTY_SOCKET, the runtime dir, on macOS a private TMPDIR dir). Ctrl-g c takes control, Ctrl-g r
-gives it back, Ctrl-g [ copy mode, Ctrl-g D diff, F2/Ctrl-g i sysmon, Ctrl-g d leaves cleanly.";
+                [--group-by status|team|runtime] [--ascii-borders] [--reduce-motion]
+                [--kitty-keys] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
+Shows the sessions a pmcp-pty host runs: main framed with Fleet sidebar on the right. --host keeps
+the sessions of one approved [host] (label pmcp.host). Prefers pmcp.role=orchestrator as slot 0 MAIN.
+Ctrl-g c takes control, Ctrl-g r gives it back, Ctrl-g [ copy mode, Ctrl-g D diff, F2 sysmon, Ctrl-g d leaves.";
 
 // How often the session list is read again; the shown session itself streams.
 const REFRESH: Duration = Duration::from_millis(1500);
@@ -47,6 +46,8 @@ struct Args {
     mouse: Option<bool>,
     theme: Option<ThemeKind>,
     group_by: Option<GroupBy>,
+    ascii_borders: Option<bool>,
+    reduce_motion: Option<bool>,
     kitty_keys: bool,
     notify: bool,
 }
@@ -66,6 +67,8 @@ fn parse() -> Result<Args, String> {
     let mut mouse = None;
     let mut theme = None;
     let mut group_by = None;
+    let mut ascii_borders = None;
+    let mut reduce_motion = None;
     let mut kitty_keys = false;
     let mut notify = false;
     while let Some(flag) = args.next() {
@@ -106,6 +109,8 @@ fn parse() -> Result<Args, String> {
             "--no-mouse" => mouse = Some(false),
             "--theme" => theme = Some(ThemeKind::parse(&value()?)?),
             "--group-by" => group_by = Some(GroupBy::parse(&value()?)?),
+            "--ascii-borders" => ascii_borders = Some(true),
+            "--reduce-motion" => reduce_motion = Some(true),
             "--kitty-keys" => kitty_keys = true,
             "--notify" => notify = true,
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
@@ -145,6 +150,8 @@ fn parse() -> Result<Args, String> {
         mouse,
         theme,
         group_by,
+        ascii_borders,
+        reduce_motion,
         kitty_keys,
         notify,
     })
@@ -153,6 +160,7 @@ fn parse() -> Result<Args, String> {
 fn spawn_inputs(
     tx: mpsc::Sender<Event>,
     host: Arc<PtyHost>,
+    saved_main: Option<String>,
     latest_sessions: Arc<Mutex<Vec<pmcp_tui::events::SessionInfo>>>,
 ) {
     let keys = tx.clone();
@@ -174,7 +182,7 @@ fn spawn_inputs(
     let latest_w = latest_sessions.clone();
     std::thread::spawn(move || {
         loop {
-            let e = match host.sessions() {
+            let e = match host.sessions_with_fallback(saved_main.as_deref()) {
                 Ok(list) => {
                     *latest_w.lock().unwrap_or_else(|e| e.into_inner()) = list.clone();
                     Event::Sessions(list)
@@ -220,12 +228,13 @@ fn spawn_inputs(
 }
 
 fn run(args: Args) -> Result<(), String> {
+    let prefs = persist::load();
     let host = Arc::new(args.host);
     let (tx, rx) = mpsc::channel::<Event>();
     let latest = Arc::new(Mutex::new(Vec::new()));
-    spawn_inputs(tx.clone(), host.clone(), latest);
-    let prefs = persist::load();
+    spawn_inputs(tx.clone(), host.clone(), prefs.main_desk.clone(), latest);
     let use_mouse = args.mouse.or(prefs.mouse_enabled).unwrap_or(true);
+    let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
     let mut terminal = ratatui::init();
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
     if use_mouse {
@@ -243,6 +252,9 @@ fn run(args: Args) -> Result<(), String> {
     app.auto_control_main = args.auto_control_main;
     app.fit_width = args.fit_width;
     app.mouse_enabled = use_mouse;
+    app.ascii_borders = args.ascii_borders.or(prefs.ascii_borders).unwrap_or(false);
+    app.reduce_motion = args.reduce_motion.or(prefs.reduce_motion).unwrap_or(false);
+    app.no_color = no_color;
     app.layout.dock_cols = prefs.dock_cols;
     if let Some(pct) = prefs.split_pct {
         app.layout.split_pct = pct;
@@ -322,6 +334,10 @@ fn run(args: Args) -> Result<(), String> {
     if let (Some(token), Some(id)) = (app.held_token(), app.target.clone()) {
         host.call(json!({ "op": "lease", "id": id, "current": token, "release": true }));
     }
+    let saved_main = app
+        .main()
+        .map(|m| m.name.clone())
+        .or(prefs.main_desk);
     persist::save(&SavedPrefs {
         dock_cols: app.layout.dock_cols,
         split_pct: Some(app.layout.split_pct),
@@ -329,6 +345,9 @@ fn run(args: Args) -> Result<(), String> {
         theme: Some(app.theme.label().into()),
         group_by: Some(app.group_by.label().into()),
         mouse_enabled: Some(app.mouse_enabled),
+        main_desk: saved_main,
+        ascii_borders: Some(app.ascii_borders),
+        reduce_motion: Some(app.reduce_motion),
     });
     if args.kitty_keys {
         let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags);

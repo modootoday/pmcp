@@ -9,6 +9,9 @@ pub struct SavedPrefs {
     pub theme: Option<String>,
     pub group_by: Option<String>,
     pub mouse_enabled: Option<bool>,
+    pub main_desk: Option<String>,
+    pub ascii_borders: Option<bool>,
+    pub reduce_motion: Option<bool>,
 }
 
 pub fn default_path() -> Option<PathBuf> {
@@ -39,6 +42,9 @@ pub fn load_from(path: &Path) -> SavedPrefs {
         theme: v["theme"].as_str().map(String::from),
         group_by: v["group_by"].as_str().map(String::from),
         mouse_enabled: v["mouse_enabled"].as_bool(),
+        main_desk: v["main_desk"].as_str().map(String::from),
+        ascii_borders: v["ascii_borders"].as_bool(),
+        reduce_motion: v["reduce_motion"].as_bool(),
     }
 }
 
@@ -53,6 +59,9 @@ pub fn save_to(path: &Path, prefs: &SavedPrefs) {
         "theme": prefs.theme,
         "group_by": prefs.group_by,
         "mouse_enabled": prefs.mouse_enabled,
+        "main_desk": prefs.main_desk,
+        "ascii_borders": prefs.ascii_borders,
+        "reduce_motion": prefs.reduce_motion,
     });
     if let Ok(text) = serde_json::to_string_pretty(&body) {
         let _ = std::fs::write(path, text);
@@ -84,6 +93,9 @@ mod tests {
             theme: Some("high-contrast".into()),
             group_by: Some("team".into()),
             mouse_enabled: Some(false),
+            main_desk: Some("orch-1".into()),
+            ascii_borders: Some(true),
+            reduce_motion: Some(true),
         };
         save_to(&file, &prefs);
         assert_eq!(load_from(&file), prefs);

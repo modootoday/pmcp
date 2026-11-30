@@ -155,24 +155,34 @@ fn split_compact_and_tiny_terminals_render() {
     });
     let split = screen(&app, 160, 48);
     assert!(split.contains("› \u{C548}\u{B155} main"), "{split}");
-    assert!(split.contains("WORKERS / observe only") && split.contains(" 1. fake n-w1 [IDLE]"));
-    assert!(split.contains("TARGET MAIN n-m | OBSERVE / INPUT OFF"));
+    assert!(split.contains("FLEET (2)") && split.contains("n-w1"), "{split}");
+    assert!(split.contains("MAIN: n-m") && split.contains("OBSERVE"), "{split}");
+    assert!(split.starts_with(" pmcp cockpit"), "{split}");
     assert!(
         split
             .lines()
             .last()
             .unwrap()
-            .starts_with("MAIN n-m | OBSERVE / INPUT OFF")
+            .contains("Browse(0..1)"),
+        "{split}"
     );
 
     let compact = screen(&app, 100, 30);
-    assert!(compact.contains("› \u{C548}\u{B155} main") && !compact.contains("WORKERS"));
+    assert!(
+        compact.contains("› \u{C548}\u{B155} main")
+            && compact.contains("[0:")
+            && !compact.contains("FLEET (2)"),
+        "{compact}"
+    );
     keys(&mut app, "^g");
     assert_eq!(app.panel, Panel::Management);
     let management = screen(&app, 100, 30);
-    assert!(management.contains("WORKERS") && management.contains("TARGET MAIN"));
+    assert!(
+        management.contains("FLEET (2)") && management.contains("TARGET MAIN"),
+        "{management}"
+    );
     keys(&mut app, "^?");
-    assert!(screen(&app, 100, 30).contains("m/Alt+0 main"));
+    assert!(screen(&app, 100, 30).contains("NAVIGATION (0..N)"));
 
     let tiny = screen(&app, 39, 11);
     assert!(
@@ -335,15 +345,20 @@ fn dock_priority_sort_busy_counter_alt_step_and_last_worker_toggle() {
         dialog,
     ]));
 
-    // Priority order: dialog (w3) -> busy/working (w2) -> idle (w1).
+    // Priority order: dialog (w3) -> busy/working (w2) -> idle (w1), with slot 0 MAIN pinned first.
     let order: Vec<&str> = app.workers().iter().map(|w| w.id.as_str()).collect();
     assert_eq!(order, vec!["w3", "w2", "w1"]);
+    let fleet: Vec<&str> = app.fleet_order().iter().map(|w| w.id.as_str()).collect();
+    assert_eq!(fleet, vec!["m", "w3", "w2", "w1"]);
 
-    // Coordination bar BUSY counter matches Dock [BUSY] (including working/starting).
+    // Top telemetry bar counters match Fleet dialog/busy totals.
     let rendered = screen(&app, 160, 48);
-    assert!(rendered.contains("DIALOG: 1 | BUSY: 1"), "{rendered}");
+    assert!(
+        rendered.contains("[! 1 dialog]") && rendered.contains("1 busy"),
+        "{rendered}"
+    );
 
-    // Alt+Down steps through Dock workers; Ctrl-g ; toggles back to last worker.
+    // Alt+Down steps through 0..N (m -> w3 -> w2), Alt+Up reaches back to slot 0 (m), Ctrl-g ; toggles.
     app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)));
     assert_eq!(app.target.as_deref(), Some("w3"));
     app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)));
@@ -352,6 +367,10 @@ fn dock_priority_sort_busy_counter_alt_step_and_last_worker_toggle() {
     assert_eq!(app.target.as_deref(), Some("w3"));
     keys(&mut app, "^;");
     assert_eq!(app.target.as_deref(), Some("w2"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)));
+    assert_eq!(app.target.as_deref(), Some("w3"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)));
+    assert_eq!(app.target.as_deref(), Some("m"));
 }
 
 #[test]
@@ -496,6 +515,9 @@ fn m7_m8_m9_cockpit_stall_collapse_cycles_diff_and_sysmon() {
         cpu_pct: 42,
         mem_used_mb: 1024,
         mem_total_mb: 4096,
+        swap_used_mb: 0,
+        swap_total_mb: 0,
+        load_avg: (1.0, 0.8, 0.5),
         cgroup_used_mb: None,
         cgroup_limit_mb: None,
         agents: vec![AgentProcStats {
@@ -504,8 +526,18 @@ fn m7_m8_m9_cockpit_stall_collapse_cycles_diff_and_sysmon() {
             pid: 1234,
             rss_mb: 128,
             child_count: 1,
+            cpu_pct: 12,
         }],
     }));
+    let sys_scr = screen(&app, 140, 40);
+    assert!(
+        sys_scr.contains("HOST CPU")
+            && sys_scr.contains("HOST RAM")
+            && sys_scr.contains("AGENTS BY RESOURCE"),
+        "{sys_scr}"
+    );
+    app.update(Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)));
+    assert_eq!(app.sysmon_sort, crate::sysmon::SysmonSort::Cpu);
     let eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
     assert_eq!(app.panel, Panel::Native);
     assert_eq!(app.target.as_deref(), Some("w1"));
@@ -513,4 +545,175 @@ fn m7_m8_m9_cockpit_stall_collapse_cycles_diff_and_sysmon() {
 
     keys(&mut app, "^i");
     assert_eq!(app.panel, Panel::SystemMonitor);
+}
+
+#[test]
+fn m10_prefix_armed_mouse_parity_border_clean_copy_and_accessibility() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+    let mut app = App::new(160, 48);
+    let mut w1 = session("w1", false, true);
+    w1.status = "working".into();
+    w1.git_branch = Some("main".into());
+    w1.git_pill = Some("M2 +5/-1".into());
+    app.update(Event::Sessions(vec![session("m", true, true), w1]));
+    app.update(Event::Output {
+        serial: 1,
+        bytes: b"hello inner world\r\nsecond row text".to_vec(),
+    });
+
+    // 1. Ctrl-g arms prefix guide in bottom bar.
+    app.update(Event::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)));
+    assert!(app.keys.is_armed());
+    let armed = screen(&app, 160, 48);
+    assert!(armed.contains("[ PREFIX: Ctrl-g ]") && armed.contains("[c] Control"), "{armed}");
+    app.update(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+    assert!(!app.keys.is_armed());
+
+    let p = crate::layout::plan(160, 48).unwrap();
+    let click = |y: u16, x: u16| {
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x,
+            row: y,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+
+    // 2. Inner-pane drag selection copies ONLY inner VT100 cells, never box borders.
+    let inner = crate::layout::pane_inner(p.main);
+    app.update(click(inner.y, inner.x));
+    app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Drag(MouseButton::Left),
+        column: inner.x + 16,
+        row: inner.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    let up = app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: inner.x + 16,
+        row: inner.y,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(up, vec![Effect::CopyClipboard("hello inner world".into())]);
+
+    // 3. Single-click Fleet sidebar row observes worker; double-click acquires CONTROL ON.
+    let dock = p.dock.unwrap();
+    let (fleet_rect, _) = crate::layout::dock_sections(dock);
+    let fleet_inner = crate::layout::pane_inner(fleet_rect);
+    let mut w1_y = None;
+    for row in 0..fleet_inner.height as usize {
+        if let Some(crate::summary::FleetHit::Session(id)) =
+            crate::summary::fleet_hit_at(&app, 0, fleet_inner.height as usize, fleet_inner.width as usize, row)
+            && id == "w1"
+        {
+            w1_y = Some(fleet_inner.y + row as u16);
+            break;
+        }
+    }
+    let click_y = w1_y.expect("w1 row in fleet sidebar");
+    app.update(click(click_y, fleet_inner.x + 2));
+    assert_eq!(app.target.as_deref(), Some("w1"));
+    assert_eq!(app.phase, crate::events::Phase::ReadOnly);
+
+    let dbl = app.update(click(click_y, fleet_inner.x + 2));
+    assert!(dbl.contains(&Effect::Acquire { id: "w1".into() }));
+    app.update(Event::ControlFailed(crate::events::Failure::new("test", "reset", "ok")));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Home, KeyModifiers::ALT)));
+    assert_eq!(app.target.as_deref(), Some("m"));
+
+    // 4. Drag sidebar divider resizes dock cleanly.
+    app.update(click(dock.y + 4, dock.x));
+    app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Drag(MouseButton::Left),
+        column: 112,
+        row: dock.y + 4,
+        modifiers: KeyModifiers::NONE,
+    }));
+    app.update(Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Up(MouseButton::Left),
+        column: 112,
+        row: dock.y + 4,
+        modifiers: KeyModifiers::NONE,
+    }));
+    assert_eq!(app.layout.dock_cols, Some(48));
+
+    // 5. Click top bar [!] dialog badge opens ApprovalQueue.
+    let (_, badge) = crate::summary::top_bar_line(&app, 0);
+    let (bx0, _) = badge.unwrap();
+    app.update(click(0, bx0 + 1));
+    assert_eq!(app.panel, Panel::ApprovalQueue);
+
+    // 6. Accessibility flags render cleanly without rounded glyphs when --ascii-borders is set.
+    app.panel = Panel::Native;
+    app.ascii_borders = true;
+    app.reduce_motion = true;
+    app.no_color = true;
+    let ascii_view = screen(&app, 80, 24);
+    assert!(
+        ascii_view.contains("--+") && ascii_view.contains('|') && !ascii_view.contains('╭'),
+        "{ascii_view}"
+    );
+}
+
+#[test]
+fn m10_floating_modal_clears_adjacent_wide_cjk_cells_and_polishes_chrome() {
+    let mut app = App::new(160, 48);
+    let mut main_s = session("m", true, true);
+    main_s.cols = 118;
+    main_s.rows = 44;
+    app.update(Event::Sessions(vec![main_s, session("w1", false, true)]));
+
+    // #23 & #24: Empty LIVE EVENTS placeholder is clean, bottom border has single space,
+    // and selected slot 0 keeps its star symbol in both Unicode and ASCII modes.
+    let uni = screen(&app, 160, 48);
+    assert!(uni.contains("No live events yet."), "{uni}");
+    assert!(uni.contains("▸ \u{2605} 0 n-m"), "{uni}");
+    assert!(uni.contains("-- [Click / Ctrl-g c: Take Control]"), "{uni}");
+    assert!(!uni.contains("--  ["), "{uni}");
+
+    app.ascii_borders = true;
+    let asc = screen(&app, 160, 48);
+    assert!(asc.contains("> * 0 n-m"), "{asc}");
+    app.ascii_borders = false;
+
+    // #22: Wide CJK characters straddling centered modal left/right edges are cleared cleanly.
+    let wide_row = "\u{AC00}".repeat(58);
+    let mut payload = String::new();
+    for _ in 0..24 {
+        payload.push_str(&wide_row);
+        payload.push_str("\r\n");
+    }
+    app.update(Event::Output {
+        serial: 1,
+        bytes: payload.into_bytes(),
+    });
+    keys(&mut app, "^p");
+    assert_eq!(app.panel, Panel::Palette);
+
+    let modal = crate::layout::centered_rect(
+        72,
+        62,
+        54,
+        14,
+        ratatui::layout::Rect::new(0, 1, 160, 46),
+    );
+    let mut t = Terminal::new(TestBackend::new(160, 48)).unwrap();
+    t.draw(|f| draw(f, &app)).unwrap();
+    let buf = t.backend().buffer();
+    for y in modal.y..modal.y + modal.height {
+        let left_adj = buf[(modal.x - 1, y)].symbol();
+        assert_eq!(
+            crate::summary::display_width(left_adj),
+            1,
+            "straddling wide cell at ({}, {y}): {left_adj:?}",
+            modal.x - 1
+        );
+        let left_border = buf[(modal.x, y)].symbol();
+        assert!(
+            matches!(left_border, "╭" | "│" | "╰"),
+            "corrupted modal left border at ({}, {y}): {left_border:?}",
+            modal.x
+        );
+    }
 }
