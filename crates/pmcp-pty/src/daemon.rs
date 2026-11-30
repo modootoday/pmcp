@@ -6,7 +6,7 @@ pub use crate::policy::Source as PolicySource;
 use crate::profile::ProfileSet;
 use crate::proto::Request;
 use crate::transport::{self, UnixStream};
-use crate::views::state;
+use crate::views::state_with_signals;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -121,8 +121,12 @@ fn subscribe(out: &mut UnixStream, daemon: &Daemon, id: &str) {
     }
     let mut was_idle = false;
     let mut last_dialog: Option<String> = None;
+    let signals = daemon.signals_of(&session.id);
     loop {
-        let st = state(&session);
+        let st = {
+            let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
+            state_with_signals(&session, Some(&sig))
+        };
         let idle = st["idle"].as_bool().unwrap_or(false);
         let dialog = st["dialog"].as_str().map(String::from);
         let mut events = Vec::new();

@@ -14,6 +14,24 @@ fn session_file(home: &str, pid: u32) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
+// Authoritative fallback status from Claude Code's own session file when hooks are not installed.
+pub fn session_status(home: &str, pid: u32) -> Option<String> {
+    if let Some(file) = session_file(home, pid) {
+        return file
+            .get("status")
+            .and_then(Value::as_str)
+            .map(String::from);
+    }
+    #[cfg(unix)]
+    let found = crate::reap::tree(pid)
+        .into_iter()
+        .skip(1)
+        .find_map(|p| session_file(home, p));
+    #[cfg(not(unix))]
+    let found: Option<Value> = None;
+    found.and_then(|f| f.get("status").and_then(Value::as_str).map(String::from))
+}
+
 fn msg_id() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -58,10 +58,22 @@ pub fn describe(req: &Request) -> Option<Value> {
         Request::Detach { id } => json!({ "op": "detach", "id": id }),
         Request::Record { id, label, .. } => json!({ "op": "record", "id": id, "label": label }),
         Request::Event {
-            id, kind, message, ..
+            id,
+            kind,
+            message,
+            tool,
+            harness,
+            ..
         } => {
             let len = message.as_deref().map_or(0, str::len);
-            json!({ "op": "event", "id": id, "kind": kind, "len": len })
+            let mut v = json!({ "op": "event", "id": id, "kind": kind, "len": len });
+            if let Some(t) = tool {
+                v["tool"] = json!(t);
+            }
+            if let Some(h) = harness {
+                v["harness"] = json!(h);
+            }
+            v
         }
         Request::Lease(l) => {
             let token = l.token.as_deref().map(digest);

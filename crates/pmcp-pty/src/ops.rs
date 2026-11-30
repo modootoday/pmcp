@@ -3,7 +3,7 @@ use crate::delivery::Ctx;
 use crate::error::{Code, Fail};
 use crate::fixtures::record;
 use crate::proto::{Expect, TurnReq, WriteReq};
-use crate::signals::{KINDS, Shared};
+use crate::signals::{HookMeta, KINDS, Shared};
 use crate::turn::turn;
 use crate::write::{Input, write};
 use serde_json::{Value, json};
@@ -48,7 +48,7 @@ impl Daemon {
 
     // A session's signals live as long as the daemon knows the session, so a hook event that
     // arrives between turns still marks its hooks as live for the next one.
-    pub(super) fn signals_of(&self, id: &str) -> Shared {
+    pub(crate) fn signals_of(&self, id: &str) -> Shared {
         let mut map = self.signals.lock().unwrap_or_else(|e| e.into_inner());
         map.entry(id.to_string()).or_default().clone()
     }
@@ -80,6 +80,7 @@ impl Daemon {
         turn(s, &self.instance, r, ctx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn event_op(
         &self,
         id: &str,
@@ -87,6 +88,7 @@ impl Daemon {
         message: Option<String>,
         session: Option<String>,
         state_dir: Option<String>,
+        meta: HookMeta,
         expect: Option<&Expect>,
     ) -> Result<Value, Fail> {
         if !KINDS.contains(&kind) {
@@ -94,15 +96,17 @@ impl Daemon {
             return Err(Fail::new(Code::BadRequest, message));
         }
         let s = self.target(id, expect)?;
-        if matches!(kind, "session_start" | "turn_end") {
+        let marks_idle = kind == "session_start"
+            || (kind == "turn_end" && meta.fully_idle != Some(false));
+        if marks_idle {
             s.term().ever_idle = true;
-            s.notify_changed();
         }
         let signals = self.signals_of(&s.id);
         let seq = signals
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .hook(kind, message, session, state_dir);
+            .hook_event(kind, message, session, state_dir, meta);
+        s.notify_changed();
         Ok(json!({ "ok": true, "seq": seq }))
     }
 

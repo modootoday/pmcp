@@ -124,3 +124,73 @@ fn a_channel_end_completes_a_turn_the_tui_never_drew() {
     );
     assert_eq!(t["reply"], "ACP-REPLY");
 }
+
+#[test]
+fn hook_fsm_drives_observe_and_ignores_ambient_fleet_spinner() {
+    let host = Host::start_with("sig-fsm", &fixture("fake.toml"));
+    let script = r#"
+import sys, time
+frames = ['⠋', '⠙', '⠹', '⠸']
+sys.stdout.write('\x1b[2J\x1b[Hready\n>\n')
+sys.stdout.flush()
+i = 0
+while True:
+    sys.stdout.write(f'\x1b[4;1H{frames[i % 4]} fleet 10 sessions · idle\x1b[K')
+    sys.stdout.flush()
+    i += 1
+    time.sleep(0.05)
+"#;
+    let r = host.req(json!({
+        "op": "spawn",
+        "argv": ["python3", "-u", "-c", script],
+        "profile": "fake",
+        "cols": 80,
+        "rows": 24,
+    }));
+    assert_eq!(r["ok"], true, "{r}");
+    let id = r["id"].as_str().unwrap().to_string();
+
+    // Even before any hooks fire, semantic content hash ignores the 50ms ambient fleet spinner.
+    let idle = host.req(json!({ "op": "wait", "id": id, "until": ["idle"], "timeout_ms": 5000 }));
+    assert_eq!(idle["fired"], "idle", "{idle}");
+    assert_eq!(idle["observe"]["state_source"], "screen", "{idle}");
+
+    // Once hooks report, Hook FSM becomes authoritative regardless of terminal redraws.
+    assert_eq!(
+        host.req(json!({ "op": "event", "id": id, "kind": "session_start", "harness": "claude" }))["ok"],
+        true
+    );
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("idle"), json!("hook")), "{obs}");
+
+    assert_eq!(
+        host.req(json!({ "op": "event", "id": id, "kind": "turn_start" }))["ok"],
+        true
+    );
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("busy"), json!("hook")), "{obs}");
+
+    assert_eq!(
+        host.req(json!({ "op": "event", "id": id, "kind": "tool_start", "tool": "Bash", "tool_call_id": "t1" }))["ok"],
+        true
+    );
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!(obs["status"], "busy", "{obs}");
+    assert_eq!(obs["active_tool"], "Bash", "{obs}");
+
+    assert_eq!(
+        host.req(json!({ "op": "event", "id": id, "kind": "waiting", "message": "permission_prompt" }))["ok"],
+        true
+    );
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!(obs["status"], "dialog", "{obs}");
+    assert_eq!(obs["waiting_reason"], "permission_prompt", "{obs}");
+
+    assert_eq!(
+        host.req(json!({ "op": "event", "id": id, "kind": "turn_end", "message": "done" }))["ok"],
+        true
+    );
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("idle"), json!("hook")), "{obs}");
+    assert_eq!(obs["active_tool"], Value::Null, "{obs}");
+}

@@ -4,14 +4,14 @@ use crate::channel::Channel;
 use crate::error::{Code, Fail};
 use crate::input;
 use crate::lease::Leases;
-use crate::observe::observe;
+use crate::observe::observe_with_signals;
 use crate::profile::ProfileSet;
 use crate::proto::{Expect, Request};
 use crate::ring::strip_ansi;
 use crate::session::Session;
-use crate::signals::Shared;
-use crate::views::{screen, state};
-use crate::wait::wait;
+use crate::signals::{HookMeta, Shared};
+use crate::views::{screen, state_with_signals};
+use crate::wait::wait_with_signals;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -170,19 +170,29 @@ impl Daemon {
                 Ok(json!({ "ok": true, "text": text }))
             }
             Request::State { id } => {
-                let mut v = state(&*self.find(&id)?);
+                let s = self.find(&id)?;
+                let signals = self.signals_of(&s.id);
+                let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
+                let mut v = state_with_signals(&s, Some(&sig));
                 v["instance"] = json!(self.instance);
                 Ok(v)
             }
             Request::Observe { id, lines } => {
                 let s = self.find(&id)?;
-                let mut v = observe(&s, &self.instance, lines);
+                let signals = self.signals_of(&s.id);
+                let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
+                let mut v = observe_with_signals(&s, &self.instance, lines, Some(&sig));
+                drop(sig);
                 // Who else drives it: a live harness lease, and people attached with write access.
                 v["leased"] = json!(self.leases.leased(&s.id));
                 v["humans"] = json!(self.attached.humans(&s.id));
                 Ok(v)
             }
-            Request::Wait(w) => wait(&*self.find(&w.id)?, &self.instance, w),
+            Request::Wait(w) => {
+                let s = self.find(&w.id)?;
+                let signals = self.signals_of(&s.id);
+                wait_with_signals(&s, &self.instance, w, Some(&signals))
+            }
             Request::Read {
                 id,
                 since,
@@ -204,8 +214,25 @@ impl Daemon {
                 message,
                 session,
                 state_dir,
+                tool,
+                tool_call_id,
+                harness,
+                fully_idle,
                 expect,
-            } => self.event_op(&id, &kind, message, session, state_dir, expect.as_ref()),
+            } => self.event_op(
+                &id,
+                &kind,
+                message,
+                session,
+                state_dir,
+                HookMeta {
+                    tool,
+                    tool_call_id,
+                    harness,
+                    fully_idle,
+                },
+                expect.as_ref(),
+            ),
             Request::Write(w) => self.write(w),
             Request::Key { id, key, expect } => {
                 let s = self.input_target(&id, expect.as_ref())?;

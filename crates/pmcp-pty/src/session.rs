@@ -90,6 +90,7 @@ impl Session {
             .map_err(|e| format!("writer: {e}"))?;
         let parser =
             vt100::Parser::new_with_callbacks(nz(spec.rows), nz(spec.cols), 0, TitleCb::default());
+        let now = Instant::now();
         let session = Arc::new(Session {
             id: spec.id,
             name: spec.name,
@@ -105,8 +106,10 @@ impl Session {
                 parser,
                 ring: Ring::new(spec.ring_bytes),
                 transcript: Transcript::new(),
-                last_output: Instant::now(),
+                last_output: now,
                 last_output_wall: SystemTime::now(),
+                last_content_change: now,
+                last_content_hash: crate::term::hash_content_rows(std::iter::empty()),
                 exit: None,
                 ever_idle: false,
                 version: None,
@@ -156,10 +159,17 @@ impl Session {
             t.parser.process(&buf[..n]);
             t.ring.push(&buf[..n]);
             let rows = t.rows();
-            let keep = |r: &str| !self.profile.is_chrome(r);
-            t.transcript.update(&rows, Instant::now(), &keep);
-            t.last_output = Instant::now();
+            let keep = |r: &str| !self.profile.is_chrome(r) && !crate::term::is_ambient_chrome(r);
+            let now = Instant::now();
+            t.transcript.update(&rows, now, &keep);
+            let content_hash =
+                crate::term::hash_content_rows(rows.iter().map(String::as_str).filter(|r| keep(r)));
+            t.last_output = now;
             t.last_output_wall = SystemTime::now();
+            if content_hash != t.last_content_hash {
+                t.last_content_hash = content_hash;
+                t.last_content_change = now;
+            }
             let mut attachers = self.attachers.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(list) = attachers.as_mut() {
                 list.retain(|tx| tx.send(buf[..n].to_vec()).is_ok());
@@ -206,7 +216,7 @@ impl Session {
             .observe_typed(&t.screen_text(), &t.typed_text());
         (
             m,
-            t.last_output.elapsed().as_millis() as u64,
+            t.last_content_change.elapsed().as_millis() as u64,
             t.exit.is_none(),
         )
     }

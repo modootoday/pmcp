@@ -17,7 +17,7 @@ key|write|id:string!,key:string!,expect:object|Send one named key.
 resize|write|id:string!,cols:integer!,rows:integer!,expect:object|Resize the PTY.
 kill|write|id:string!,signal:string,expect:object|Stop a session's process tree.
 remove|write|id:string!|Forget an exited session.
-event|write|id:string!,kind:string!,message:string,session:string,expect:object|Turn signals from the runtime's hooks.
+event|write|id:string!,kind:string!,message:string,session:string,state_dir:string,tool:string,tool_call_id:string,harness:string,fully_idle:boolean,expect:object|Turn signals from the runtime's hooks.
 record|write|id:string!,label:string!,redact:boolean|Save the screen as a fixture.
 detach|write|id:string!|Close every attach connection.
 attach|write|id:string!,cols:integer,rows:integer,read_only:boolean,resize:boolean,lease:string|Switch to raw terminal bytes.

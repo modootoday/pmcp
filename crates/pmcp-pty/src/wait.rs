@@ -1,7 +1,8 @@
 use crate::error::{Code, Fail};
-use crate::observe::{observe, snapshot};
+use crate::observe::{observe_with_signals, snapshot_with_signals};
 use crate::proto::{Until, WaitReq};
 use crate::session::Session;
+use crate::signals::Shared;
 use regex::Regex;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -44,7 +45,12 @@ fn limit(ms: Option<u64>, default: u64) -> Duration {
     Duration::from_millis(ms.unwrap_or(default).min(MAX_MS))
 }
 
-pub fn wait(s: &Session, instance: &str, req: WaitReq) -> Result<Value, Fail> {
+pub fn wait_with_signals(
+    s: &Session,
+    instance: &str,
+    req: WaitReq,
+    signals: Option<&Shared>,
+) -> Result<Value, Fail> {
     let conds = conditions(&req.until)?;
     let start = Instant::now();
     let deadline = limit(req.timeout_ms, WAIT_DEFAULT_MS);
@@ -58,7 +64,13 @@ pub fn wait(s: &Session, instance: &str, req: WaitReq) -> Result<Value, Fail> {
     };
     loop {
         let mut t = s.settle();
-        let snap = snapshot(s, &mut t);
+        let snap = match signals {
+            Some(shared) => {
+                let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                snapshot_with_signals(s, &mut t, Some(&g))
+            }
+            None => snapshot_with_signals(s, &mut t, None),
+        };
         seen.output |= t.last_output > first_output;
         seen.busy |= snap.status == "busy";
         let text = format!(
@@ -77,9 +89,14 @@ pub fn wait(s: &Session, instance: &str, req: WaitReq) -> Result<Value, Fail> {
             let fired =
                 fired.unwrap_or_else(|| (if timed_out { "timeout" } else { "exited" }).into());
             let after_ms = start.elapsed().as_millis() as u64;
-            return Ok(
-                json!({ "ok": true, "fired": fired, "after_ms": after_ms, "observe": observe(s, instance, None) }),
-            );
+            let obs = match signals {
+                Some(shared) => {
+                    let g = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    observe_with_signals(s, instance, None, Some(&g))
+                }
+                None => observe_with_signals(s, instance, None, None),
+            };
+            return Ok(json!({ "ok": true, "fired": fired, "after_ms": after_ms, "observe": obs }));
         }
         let left = deadline.saturating_sub(start.elapsed());
         drop(s.wait_changed(t, left.min(Duration::from_millis(100))));

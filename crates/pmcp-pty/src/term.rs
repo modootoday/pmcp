@@ -25,11 +25,42 @@ pub struct Term {
     pub transcript: Transcript,
     pub last_output: Instant,
     pub last_output_wall: SystemTime,
+    pub last_content_change: Instant,
+    pub last_content_hash: u64,
     pub exit: Option<ExitInfo>,
     pub ever_idle: bool,
     pub version: Option<String>,
     pub last_status: Option<&'static str>,
     pub state_since: u64,
+}
+
+// Ambient status bands (e.g. Claude's bottom fleet spinner) redraw on a timer while idle.
+pub fn is_ambient_chrome(line: &str) -> bool {
+    let trimmed = line.trim();
+    let mut chars = trimmed.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if ('\u{2800}'..='\u{28FF}').contains(&first) {
+        let rest = chars.as_str().trim_start();
+        if rest.starts_with("fleet ") || rest.starts_with("fleet·") {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn hash_content_rows<'a>(rows: impl Iterator<Item = &'a str>) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for r in rows {
+        for b in r.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        h ^= u64::from(b'\n');
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
 }
 
 // A dim box border or prompt mark is the box itself, not a suggestion: blanking it would hide
@@ -118,6 +149,8 @@ mod tests {
             transcript: Transcript::new(),
             last_output: Instant::now(),
             last_output_wall: SystemTime::now(),
+            last_content_change: Instant::now(),
+            last_content_hash: 0,
             exit: None,
             ever_idle: false,
             version: None,
@@ -144,6 +177,8 @@ mod tests {
             transcript: Transcript::new(),
             last_output: Instant::now(),
             last_output_wall: SystemTime::now(),
+            last_content_change: Instant::now(),
+            last_content_hash: 0,
             exit: None,
             ever_idle: false,
             version: None,
@@ -171,6 +206,8 @@ mod tests {
                 transcript: Transcript::new(),
                 last_output: Instant::now(),
                 last_output_wall: SystemTime::now(),
+                last_content_change: Instant::now(),
+                last_content_hash: 0,
                 exit: None,
                 ever_idle: false,
                 version: None,
@@ -184,5 +221,19 @@ mod tests {
         assert_eq!(a1.screen_hash().len(), 16);
         assert_eq!(a1.screen_hash(), a2.screen_hash());
         assert_ne!(a1.screen_hash(), b.screen_hash());
+    }
+
+    #[test]
+    fn ambient_fleet_spinner_is_ignored_in_content_hash() {
+        assert!(is_ambient_chrome("⠙ fleet 10 sessions · 2 active"));
+        assert!(is_ambient_chrome("  ⠹ fleet·running"));
+        assert!(!is_ambient_chrome("⠙ Thinking... (esc to cancel, 2s)"));
+        assert!(!is_ambient_chrome("❯ hello"));
+
+        let f1 = ["❯ ", "⠙ fleet 10 sessions · idle"];
+        let f2 = ["❯ ", "⠹ fleet 10 sessions · idle"];
+        let h1 = hash_content_rows(f1.into_iter().filter(|r| !is_ambient_chrome(r)));
+        let h2 = hash_content_rows(f2.into_iter().filter(|r| !is_ambient_chrome(r)));
+        assert_eq!(h1, h2);
     }
 }

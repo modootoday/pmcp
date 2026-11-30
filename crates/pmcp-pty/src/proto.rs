@@ -71,8 +71,7 @@ pub enum Request {
     Attachers {
         id: String,
     },
-    /// From pmcp's hooks inside a hosted runtime: session_start, turn_start, turn_end (message
-    /// is the last assistant message) or permission.
+    /// From pmcp's hooks inside a hosted runtime: lifecycle, tool, waiting, and turn signals.
     Event {
         id: String,
         kind: String,
@@ -85,6 +84,14 @@ pub enum Request {
         /// Session store directory for synthetic session_end cleanup when the child exits.
         #[serde(default)]
         state_dir: Option<String>,
+        #[serde(default)]
+        tool: Option<String>,
+        #[serde(default)]
+        tool_call_id: Option<String>,
+        #[serde(default)]
+        harness: Option<String>,
+        #[serde(default)]
+        fully_idle: Option<bool>,
         #[serde(default)]
         expect: Option<Expect>,
     },

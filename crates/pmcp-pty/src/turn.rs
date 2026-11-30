@@ -1,10 +1,10 @@
 use crate::delivery::{Ctx, Delivered, deliver};
 use crate::dialog::parse_dialog;
 use crate::error::{Code, Fail};
-use crate::observe::snapshot;
+use crate::observe::{snapshot, snapshot_with_signals};
 use crate::proto::TurnReq;
 use crate::session::Session;
-use crate::signals::ended;
+use crate::signals::{Shared, ended};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -31,11 +31,14 @@ fn reply_lines(lines: &[String], text: &str) -> Vec<String> {
 
 // A caller that saw idle may arrive while a hook briefly runs; waiting here spares it a retry.
 // A dialog or exit ends the wait at once, and delivery then refuses as usual.
-fn settle_into_idle(s: &Session, limit: Duration) {
+fn settle_into_idle(s: &Session, signals: &Shared, limit: Duration) {
     let start = Instant::now();
     loop {
         let mut t = s.settle();
-        let status = snapshot(s, &mut t).status;
+        let status = {
+            let g = signals.lock().unwrap_or_else(|e| e.into_inner());
+            snapshot_with_signals(s, &mut t, Some(&g)).status
+        };
         if matches!(status, "idle" | "dialog" | "exited") || start.elapsed() >= limit {
             return;
         }
@@ -108,7 +111,10 @@ fn schedule_deferred_wake(s: Arc<Session>, text: String, ctx: Ctx) {
     std::thread::spawn(move || {
         loop {
             let mut t = s.settle();
-            let status = snapshot(&s, &mut t).status;
+            let status = {
+                let g = ctx.signals.lock().unwrap_or_else(|e| e.into_inner());
+                snapshot_with_signals(&s, &mut t, Some(&g)).status
+            };
             if status == "exited" {
                 *s.pending_wake.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 s.wake_watcher.store(false, Ordering::SeqCst);
@@ -164,7 +170,7 @@ pub fn turn(s: Arc<Session>, instance: &str, req: TurnReq, mut ctx: Ctx) -> Resu
         .map(|ms| Duration::from_millis(ms.min(MAX_MS)));
     let ((cursor, base), delivered) = deliver_within(
         budget,
-        |left| settle_into_idle(&s, left),
+        |left| settle_into_idle(&s, &ctx.signals, left),
         || {
             let cursor = s.settle().transcript.next();
             let base = ctx.signals.lock().unwrap_or_else(|e| e.into_inner()).seq;
