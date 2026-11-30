@@ -93,7 +93,11 @@ export function pluginExportFiles(
       "plugin.json",
       "mcp.json",
     ],
-    gemini: ["gemini-extension.json", "hooks/hooks.json"],
+    gemini: [
+      "gemini-extension.json",
+      ".gemini-extension/hooks.json",
+      "hooks/hooks.json",
+    ],
     grok: [
       ".grok-plugin/plugin.json",
       ".grok-plugin/hooks.json",
@@ -115,11 +119,16 @@ export function pluginExportFiles(
       existsSync(join(plugin.directory, ".grok-plugin/plugin.json"))
     )
       continue;
-    if (existsSync(join(plugin.directory, filename)))
+    if (existsSync(join(plugin.directory, filename))) {
+      const outPath =
+        runtime === "gemini" && filename === ".gemini-extension/hooks.json"
+          ? "hooks/hooks.json"
+          : filename;
       files.set(
-        filename,
+        outPath,
         readFileSync(containedPath(plugin.directory, filename)),
       );
+    }
   }
   if (existsSync(join(plugin.directory, "scripts"))) {
     readResources(containedPath(plugin.directory, "scripts"), "scripts", files);

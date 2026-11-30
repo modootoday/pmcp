@@ -17,11 +17,16 @@ export const INSTALLABLE_HARNESSES = [
 
 export type InstallHarness = (typeof INSTALLABLE_HARNESSES)[number];
 
+interface FileMapping {
+  readonly source: string;
+  readonly dest: string;
+}
+
 interface DirSpec {
   readonly kind: "dir";
   readonly target: string;
   readonly marker: string;
-  readonly files: readonly string[];
+  readonly files: readonly FileMapping[];
 }
 
 interface FileSpec {
@@ -45,12 +50,14 @@ export interface InstallSummary {
   readonly results: readonly InstallResult[];
 }
 
-const SHARED_FILES = [
+const SHARED_FILES: readonly FileMapping[] = [
   "skills/pmcp-fleet/SKILL.md",
   "scripts/pmcp-hook-bridge.mjs",
   "LICENSE",
   "NOTICE",
-] as const;
+].map((p) => ({ source: p, dest: p }));
+
+const samePath = (p: string): FileMapping => ({ source: p, dest: p });
 
 export function normalizeHarness(raw: string): InstallHarness | null {
   const lower = raw.trim().toLowerCase();
@@ -72,8 +79,8 @@ export function runtimePluginTarget(
         target: join(home, ".claude", "plugins", "pmcp-runtime"),
         marker: ".claude-plugin/hooks.json",
         files: [
-          ".claude-plugin/plugin.json",
-          ".claude-plugin/hooks.json",
+          samePath(".claude-plugin/plugin.json"),
+          samePath(".claude-plugin/hooks.json"),
           ...SHARED_FILES,
         ],
       };
@@ -83,8 +90,8 @@ export function runtimePluginTarget(
         target: join(home, ".codex", "plugins", "pmcp-runtime"),
         marker: ".codex-plugin/hooks.json",
         files: [
-          ".codex-plugin/plugin.json",
-          ".codex-plugin/hooks.json",
+          samePath(".codex-plugin/plugin.json"),
+          samePath(".codex-plugin/hooks.json"),
           ...SHARED_FILES,
         ],
       };
@@ -93,14 +100,22 @@ export function runtimePluginTarget(
         kind: "dir",
         target: join(home, ".gemini", "extensions", "pmcp-runtime"),
         marker: "hooks/hooks.json",
-        files: ["gemini-extension.json", "hooks/hooks.json", ...SHARED_FILES],
+        files: [
+          samePath("gemini-extension.json"),
+          { source: ".gemini-extension/hooks.json", dest: "hooks/hooks.json" },
+          ...SHARED_FILES,
+        ],
       };
     case "agy":
       return {
         kind: "dir",
         target: join(home, ".gemini", "config", "plugins", "pmcp-runtime"),
         marker: "hooks.json",
-        files: ["plugin.json", "hooks.json", ...SHARED_FILES],
+        files: [
+          samePath("plugin.json"),
+          samePath("hooks.json"),
+          ...SHARED_FILES,
+        ],
       };
     case "grok":
       return {
@@ -108,8 +123,8 @@ export function runtimePluginTarget(
         target: join(home, ".grok", "plugins", "pmcp-runtime"),
         marker: ".grok-plugin/hooks.json",
         files: [
-          ".grok-plugin/plugin.json",
-          ".grok-plugin/hooks.json",
+          samePath(".grok-plugin/plugin.json"),
+          samePath(".grok-plugin/hooks.json"),
           ...SHARED_FILES,
         ],
       };
@@ -209,9 +224,9 @@ export function installRuntimePlugins(options: {
 
     const existed = existsSync(join(spec.target, spec.marker));
     let anyChanged = false;
-    for (const rel of spec.files) {
-      const bytes = readFileSync(join(sourceDir, rel));
-      const dest = join(spec.target, rel);
+    for (const mapping of spec.files) {
+      const bytes = readFileSync(join(sourceDir, mapping.source));
+      const dest = join(spec.target, mapping.dest);
       if (!sameBytes(dest, bytes)) {
         anyChanged = true;
         if (!dryRun) {

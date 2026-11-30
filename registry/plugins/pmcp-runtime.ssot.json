@@ -55,7 +55,7 @@
     },
     "gemini": {
       "manifestPath": "gemini-extension.json",
-      "hooksPath": "hooks/hooks.json",
+      "hooksPath": ".gemini-extension/hooks.json",
       "events": [
         { "event": "SessionStart", "matcher": "*" },
         { "event": "BeforeAgent", "matcher": "*" },
