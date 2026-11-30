@@ -3,6 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { VERSION } from "../commands/version.js";
+import {
+  normalizeHarness,
+  runtimePluginInstalled,
+} from "../host/install-plugins.js";
 import { missingBinary, ptyBinary } from "../native/binary.js";
 import { pickEnv } from "../native/env-names.js";
 import { readLock } from "./apply/lock.js";
@@ -83,6 +87,33 @@ export function ptyBinaryDoctor(
         status: "warn",
         detail: missingBinary("pmcp-pty", "PMCP_PTY_BIN", VERSION),
       };
+}
+
+export function runtimePluginsDoctor(
+  home: string,
+  tools: ReadonlySet<string>,
+): Finding | null {
+  const harnesses = [...tools]
+    .map((t) => normalizeHarness(t))
+    .filter((h): h is NonNullable<typeof h> => h !== null);
+  const unique = [...new Set(harnesses)];
+  if (unique.length === 0) return null;
+  const installed = unique.filter((h) => runtimePluginInstalled(home, h));
+  const missing = unique.filter((h) => !runtimePluginInstalled(home, h));
+  if (missing.length === 0) {
+    return {
+      tool: "project",
+      check: "pmcp-runtime telemetry plugins",
+      status: "ok",
+      detail: `installed: ${installed.join(", ")}`,
+    };
+  }
+  return {
+    tool: "project",
+    check: "pmcp-runtime telemetry plugins",
+    status: "warn",
+    detail: `missing: ${missing.join(", ")}; run pmcp host install-plugins`,
+  };
 }
 
 // Each host session's declared env, set or not where doctor runs (run it as host up would be):

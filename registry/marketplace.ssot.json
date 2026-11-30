@@ -1,0 +1,14 @@
+{
+  "$schema": "./schemas/marketplace.ssot.schema.json",
+  "name": "pmcp",
+  "displayName": "PMCP",
+  "owner": {
+    "name": "modootoday"
+  },
+  "repository": "https://github.com/modootoday/pmcp",
+  "homepage": "https://pmcp.build/",
+  "license": "Elastic-2.0",
+  "description": "Free public library skills, the PMCP native bridge, and cross-agent runtime telemetry plugins.",
+  "runtimePlugins": ["pmcp-runtime"],
+  "harnesses": ["claude", "codex", "gemini", "agy", "grok", "opencode"]
+}

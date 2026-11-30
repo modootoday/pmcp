@@ -1,0 +1,29 @@
+{
+  "name": "pmcp-runtime",
+  "version": "0.43.1",
+  "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
+  "author": { "name": "modootoday" },
+  "license": "Elastic-2.0",
+  "repository": "https://github.com/modootoday/pmcp",
+  "homepage": "https://pmcp.build/",
+  "keywords": [
+    "pmcp",
+    "pmcp-pty",
+    "pmcp-tui",
+    "hooks",
+    "telemetry",
+    "fleet",
+    "cross-agent"
+  ],
+  "skills": "./skills/",
+  "hooks": "./.codex-plugin/hooks.json",
+  "interface": {
+    "displayName": "PMCP Runtime Telemetry",
+    "shortDescription": "Zero-regex lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui.",
+    "longDescription": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
+    "developerName": "modootoday",
+    "category": "Developer Tools",
+    "capabilities": ["Read"],
+    "websiteURL": "https://pmcp.build/"
+  }
+}

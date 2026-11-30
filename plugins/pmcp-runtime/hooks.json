@@ -1,0 +1,49 @@
+{
+  "pmcp-runtime": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "pmcp-pty emit --harness agy",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "pmcp-pty emit --harness agy",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "pmcp-pty emit --harness agy",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pmcp-pty emit --harness agy",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pmcp-pty emit --harness agy",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

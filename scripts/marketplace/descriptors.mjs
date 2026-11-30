@@ -8,6 +8,7 @@ import {
   libraryPluginId,
   pmcpSkillDirectories,
 } from "../library-skills/layout.mjs";
+import { readRuntimePluginSsots } from "./runtime-plugin.mjs";
 
 export function marketplaceDescriptors(root) {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -21,6 +22,14 @@ export function marketplaceDescriptors(root) {
     bridge: true,
     mod: true,
   };
+  const runtimePlugins = readRuntimePluginSsots(root).map(({ ssot }) => ({
+    id: ssot.id,
+    description: ssot.description,
+    version: manifest.version,
+    bridge: false,
+    runtimePlugin: true,
+    ssot,
+  }));
   const libraries = catalog.entries.map((entry) => ({
     id: libraryPluginId(entry.productId, entry.line.major),
     description: entry.summary,
@@ -40,8 +49,8 @@ export function marketplaceDescriptors(root) {
       bridge: false,
     };
   });
-  const descriptors = [core, ...libraries, ...manual].sort((a, b) =>
-    a.id.localeCompare(b.id),
+  const descriptors = [core, ...runtimePlugins, ...libraries, ...manual].sort(
+    (a, b) => a.id.localeCompare(b.id),
   );
   if (new Set(descriptors.map((item) => item.id)).size !== descriptors.length)
     throw new Error("Duplicate public plugin identity");

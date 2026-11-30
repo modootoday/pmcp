@@ -1,0 +1,111 @@
+{
+  "id": "pmcp-runtime",
+  "displayName": "PMCP Runtime Telemetry",
+  "category": "Developer Tools",
+  "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
+  "shortDescription": "Zero-regex lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui.",
+  "keywords": [
+    "pmcp",
+    "pmcp-pty",
+    "pmcp-tui",
+    "hooks",
+    "telemetry",
+    "fleet",
+    "cross-agent"
+  ],
+  "commandTemplate": "pmcp-pty emit --harness {{harness}}",
+  "timeoutSeconds": 5,
+  "skill": {
+    "name": "pmcp-fleet",
+    "description": "Configure and verify cross-agent pmcp-pty runtime telemetry hooks across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode."
+  },
+  "harnesses": {
+    "claude": {
+      "manifestPath": ".claude-plugin/plugin.json",
+      "hooksPath": ".claude-plugin/hooks.json",
+      "events": [
+        { "event": "SessionStart", "matcher": "" },
+        { "event": "UserPromptSubmit", "matcher": "" },
+        { "event": "PreToolUse", "matcher": "*" },
+        { "event": "PostToolUse", "matcher": "*" },
+        { "event": "PostToolUseFailure", "matcher": "*" },
+        { "event": "PermissionRequest", "matcher": "*" },
+        { "event": "Notification", "matcher": "" },
+        { "event": "SubagentStart", "matcher": "" },
+        { "event": "SubagentStop", "matcher": "" },
+        { "event": "Stop", "matcher": "" },
+        { "event": "SessionEnd", "matcher": "" }
+      ]
+    },
+    "codex": {
+      "manifestPath": ".codex-plugin/plugin.json",
+      "hooksPath": ".codex-plugin/hooks.json",
+      "events": [
+        { "event": "SessionStart" },
+        { "event": "UserPromptSubmit" },
+        { "event": "PreToolUse", "matcher": "*" },
+        { "event": "PostToolUse", "matcher": "*" },
+        { "event": "PermissionRequest", "matcher": "*" },
+        { "event": "SubagentStart" },
+        { "event": "SubagentStop" },
+        { "event": "Stop" },
+        { "event": "Interrupt" },
+        { "event": "SessionEnd" }
+      ]
+    },
+    "gemini": {
+      "manifestPath": "gemini-extension.json",
+      "hooksPath": "hooks/hooks.json",
+      "events": [
+        { "event": "SessionStart", "matcher": "*" },
+        { "event": "BeforeAgent", "matcher": "*" },
+        { "event": "BeforeTool", "matcher": "*" },
+        { "event": "AfterTool", "matcher": "*" },
+        { "event": "Notification", "matcher": "*" },
+        { "event": "AfterAgent", "matcher": "*" },
+        { "event": "SessionEnd", "matcher": "*" }
+      ]
+    },
+    "agy": {
+      "manifestPath": "plugin.json",
+      "hooksPath": "hooks.json",
+      "hookSetName": "pmcp-runtime",
+      "flatEvents": ["SessionStart", "PreInvocation", "Stop"],
+      "groupedEvents": [
+        { "event": "PreToolUse", "matcher": ".*" },
+        { "event": "PostToolUse", "matcher": ".*" }
+      ]
+    },
+    "grok": {
+      "manifestPath": ".grok-plugin/plugin.json",
+      "hooksPath": ".grok-plugin/hooks.json",
+      "events": [
+        { "event": "SessionStart" },
+        { "event": "UserPromptSubmit" },
+        { "event": "PreToolUse", "matcher": "*" },
+        { "event": "PostToolUse", "matcher": "*" },
+        { "event": "PostToolUseFailure", "matcher": "*" },
+        { "event": "PermissionDenied", "matcher": "*" },
+        { "event": "Notification" },
+        { "event": "SubagentStart" },
+        { "event": "SubagentStop" },
+        { "event": "Stop" },
+        { "event": "StopCancelled" },
+        { "event": "StopFailure" },
+        { "event": "SessionEnd" }
+      ]
+    },
+    "opencode": {
+      "pluginPath": "opencode/pmcp-runtime.js",
+      "events": [
+        "session.created",
+        "chat.message",
+        "tool.execute.before",
+        "tool.execute.after",
+        "permission.asked",
+        "session.status",
+        "session.idle"
+      ]
+    }
+  }
+}

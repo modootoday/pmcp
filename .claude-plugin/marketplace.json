@@ -450,6 +450,12 @@
       "source": "./plugins/pmcp"
     },
     {
+      "name": "pmcp-runtime",
+      "version": "0.43.1",
+      "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
+      "source": "./plugins/pmcp-runtime"
+    },
+    {
       "name": "pothos-core-4",
       "version": "4.0.1",
       "description": "Build strongly typed GraphQL fields and verify resolver contracts.",

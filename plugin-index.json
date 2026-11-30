@@ -1,0 +1,21 @@
+{
+  "marketplace": "pmcp",
+  "owner": "modootoday",
+  "repository": "https://github.com/modootoday/pmcp",
+  "plugins": [
+    {
+      "name": "pmcp",
+      "version": "0.43.1",
+      "description": "Find package skills and use native runtime project configuration.",
+      "path": "plugins/pmcp",
+      "harnesses": ["claude", "codex", "gemini", "grok", "agy"]
+    },
+    {
+      "name": "pmcp-runtime",
+      "version": "0.43.1",
+      "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
+      "path": "plugins/pmcp-runtime",
+      "harnesses": ["claude", "codex", "gemini", "agy", "grok", "opencode"]
+    }
+  ]
+}

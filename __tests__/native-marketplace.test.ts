@@ -71,13 +71,14 @@ describe("built-in public marketplace", () => {
     ]);
     expect(readCatalog({ roots: [join(root, "node_modules")] })).toEqual([]);
     const plugins = publicPlugins(publicRoot);
-    expect(plugins).toHaveLength(136);
+    expect(plugins).toHaveLength(137);
     expect(plugins.map((plugin) => plugin.name)).toContain("typescript-5");
+    expect(plugins.map((plugin) => plugin.name)).toContain("pmcp-runtime");
     expect(
       readCatalog({ roots: [], marketplaces: [publicRoot] }).filter(
         (entry) => entry.kind === undefined || entry.kind === "skill",
       ),
-    ).toHaveLength(145);
+    ).toHaveLength(146);
   });
   it("opts out through either flags or canonical configuration", () => {
     const root = temporary();

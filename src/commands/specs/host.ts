@@ -158,6 +158,7 @@ export const hostSpec: CommandSpec = {
     "pmcp host io measure",
     "pmcp host io plan",
     "pmcp host io doctor --weights",
+    "pmcp host install-plugins --dry-run",
   ],
   subcommands: [
     {
@@ -182,10 +183,23 @@ export const hostSpec: CommandSpec = {
       options: ["weights", "seconds", "config", "json"],
       examples: ["pmcp host io doctor", "pmcp host io doctor --weights"],
     },
+    {
+      name: "install-plugins",
+      describe:
+        "Install pmcp-runtime telemetry hooks into global harness plugin directories",
+      usage:
+        "pmcp host install-plugins [--harnesses <list>] [--dry-run] [--json]",
+      options: ["harnesses", "dry-run", "json"],
+      examples: [
+        "pmcp host install-plugins --dry-run",
+        "pmcp host install-plugins --harnesses claude,codex,agy",
+      ],
+    },
   ],
   describe:
-    "Measure the disk and check the io.cost model the lease's io weights rely on",
-  usage: "pmcp host io <measure|plan|doctor> [options]",
+    "Measure the disk io.cost model or install cross-agent runtime telemetry plugins",
+  usage:
+    "pmcp host io <measure|plan|doctor> [options] | pmcp host install-plugins [options]",
   options: [
     configOption,
     jsonOption,
@@ -211,6 +225,18 @@ export const hostSpec: CommandSpec = {
       name: "weights",
       describe:
         "doctor: also run two readers at io.weight 25 and 100 under the host lease and compare them.",
+      boolean: true,
+    },
+    {
+      name: "harnesses",
+      describe:
+        "install-plugins: comma-separated harnesses (claude,codex,gemini,agy,grok,opencode or all; default: detected).",
+      placeholder: "<list>",
+    },
+    {
+      name: "dry-run",
+      describe:
+        "install-plugins: preview target plugin paths without writing files.",
       boolean: true,
     },
     {

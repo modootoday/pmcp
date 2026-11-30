@@ -11,10 +11,11 @@ import { readSkillFiles } from "../library-skills/source.mjs";
 import { marketplaceDescriptors } from "./descriptors.mjs";
 import { marketplaceManifests, pluginManifests } from "./manifests.mjs";
 import { MOD_OUTPUT, modFiles } from "./mod.mjs";
+import { grokPluginIndex, runtimePluginFiles } from "./runtime-plugin.mjs";
 import { readCatalog } from "../library-skills/catalog.mjs";
 import { format } from "prettier";
 
-const GENERATED = ["plugins/pmcp/skills", MOD_OUTPUT];
+const GENERATED = ["plugins/pmcp/skills", MOD_OUTPUT, "plugins/pmcp-runtime"];
 
 async function json(value) {
   return Buffer.from(
@@ -74,6 +75,11 @@ export async function marketplaceProjections(root) {
         `plugins/${descriptor.id}/${filename}`,
         readFileSync(join(root, filename)),
       );
+    if (descriptor.runtimePlugin) {
+      for (const [path, bytes] of await runtimePluginFiles(root, descriptor))
+        files.set(path, bytes);
+      continue;
+    }
     for (const [path, value] of pluginManifests(descriptor, { withMod: true }))
       files.set(`plugins/${descriptor.id}/${path}`, await json(value));
     if (descriptor.bridge) {
@@ -84,6 +90,10 @@ export async function marketplaceProjections(root) {
   }
   for (const [path, value] of marketplaceManifests(descriptors))
     files.set(path, await json(value));
+  files.set(
+    "plugin-index.json",
+    await json(grokPluginIndex(root, descriptors)),
+  );
   for (const entry of readCatalog(root).entries) {
     const directory = `docs/skills/${entry.productId}/${entry.line.major}`;
     const archive = readFileSync(join(root, directory, "package.tgz"));

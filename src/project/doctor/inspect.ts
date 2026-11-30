@@ -14,7 +14,12 @@ import { gemini } from "./gemini.js";
 import { grok } from "./grok.js";
 import { antigravity } from "./antigravity.js";
 import { sessionsDoctor } from "./sessions.js";
-import { hostDoctor, hostEnvDoctor, ptyBinaryDoctor } from "../host.js";
+import {
+  hostDoctor,
+  hostEnvDoctor,
+  ptyBinaryDoctor,
+  runtimePluginsDoctor,
+} from "../host.js";
 import { hostApprovalDoctor } from "../host-approval.js";
 import { pluginBinaryDoctor } from "../mcp-spec/plugin-binary.js";
 import { describeHookProblem, unmanagedHooks } from "../unmanaged-hooks.js";
@@ -105,6 +110,10 @@ export function doctor(spec: ProjectSpec, options: DoctorOptions): Finding[] {
   findings.push(...hostDoctor(spec));
   if (spec.host) findings.push(hostApprovalDoctor(spec.root));
   if (spec.host) findings.push(ptyBinaryDoctor(process.env));
+  if (spec.host) {
+    const rtFinding = runtimePluginsDoctor(options.home, spec.tools);
+    if (rtFinding) findings.push(rtFinding);
+  }
   findings.push(...hostEnvDoctor(spec, process.env));
   findings.push(...pluginBinaryDoctor(spec.mcp));
   const wanted = (tool: Tool) =>

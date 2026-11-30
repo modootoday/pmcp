@@ -1,4 +1,9 @@
-import { asBroadcast, asLease, asPause, asRecord } from "../sessions/format";
+import {
+  asBroadcast,
+  asLease,
+  asPause,
+  asRecord,
+} from "../sessions/format";
 import type { Lease, SessionRecord, SessionSnapshot } from "./types";
 
 export const STATUS_SCHEMA = "pmcp.sessions.status.v1";

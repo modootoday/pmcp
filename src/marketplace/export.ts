@@ -82,18 +82,47 @@ export function pluginExportFiles(
   for (const name of ["LICENSE", "NOTICE"])
     files.set(name, readFileSync(containedPath(root, name)));
   const manifests: Record<NativePluginRuntime, readonly string[]> = {
-    claude: [".claude-plugin/plugin.json", ".mcp.json"],
-    codex: ["plugin.json", "mcp.json"],
-    gemini: ["gemini-extension.json"],
-    grok: [".claude-plugin/plugin.json", ".mcp.json"],
-    agy: [],
+    claude: [
+      ".claude-plugin/plugin.json",
+      ".claude-plugin/hooks.json",
+      ".mcp.json",
+    ],
+    codex: [
+      ".codex-plugin/plugin.json",
+      ".codex-plugin/hooks.json",
+      "plugin.json",
+      "mcp.json",
+    ],
+    gemini: ["gemini-extension.json", "hooks/hooks.json"],
+    grok: [
+      ".grok-plugin/plugin.json",
+      ".grok-plugin/hooks.json",
+      ".claude-plugin/plugin.json",
+      ".mcp.json",
+    ],
+    agy: ["hooks.json"],
   };
   for (const filename of manifests[runtime]) {
+    if (
+      filename === "plugin.json" &&
+      runtime === "codex" &&
+      existsSync(join(plugin.directory, ".codex-plugin/plugin.json"))
+    )
+      continue;
+    if (
+      filename === ".claude-plugin/plugin.json" &&
+      runtime === "grok" &&
+      existsSync(join(plugin.directory, ".grok-plugin/plugin.json"))
+    )
+      continue;
     if (existsSync(join(plugin.directory, filename)))
       files.set(
         filename,
         readFileSync(containedPath(plugin.directory, filename)),
       );
+  }
+  if (existsSync(join(plugin.directory, "scripts"))) {
+    readResources(containedPath(plugin.directory, "scripts"), "scripts", files);
   }
   if (runtime === "agy") {
     files.set(
