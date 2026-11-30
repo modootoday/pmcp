@@ -95,10 +95,27 @@ export const sessionsSpec: CommandSpec = {
     },
     {
       name: "inbox",
-      describe: "List your messages",
-      usage: "pmcp sessions inbox [--all] [--session <id>] [--json]",
-      options: ["all", "session", "config", "json"],
-      examples: ["pmcp sessions inbox --all"],
+      describe:
+        "List your messages (read-only; never acknowledges or consumes them)",
+      usage:
+        "pmcp sessions inbox [--history | --sent | --thread <id> | --all] [--limit <n>] [--session <id>] [--by <name>] [--json]",
+      options: [
+        "history",
+        "sent",
+        "thread",
+        "all",
+        "limit",
+        "session",
+        "by",
+        "config",
+        "json",
+      ],
+      examples: [
+        "pmcp sessions inbox",
+        "pmcp sessions inbox --history --limit 20",
+        "pmcp sessions inbox --sent",
+        "pmcp sessions inbox --thread <id>",
+      ],
     },
     {
       name: "ack",
@@ -166,8 +183,28 @@ export const sessionsSpec: CommandSpec = {
     },
     {
       name: "all",
-      describe: "List every unexpired message, not only yours.",
+      describe: "List every unexpired message, not only yours (read-only).",
       boolean: true,
+    },
+    {
+      name: "history",
+      describe: "Include acknowledged messages addressed to you (read-only).",
+      boolean: true,
+    },
+    {
+      name: "sent",
+      describe: "List messages sent by you (read-only).",
+      boolean: true,
+    },
+    {
+      name: "thread",
+      describe: "Show the reply thread containing this message id (read-only).",
+      placeholder: "<id>",
+    },
+    {
+      name: "limit",
+      describe: "Show at most the latest N messages.",
+      placeholder: "<n>",
     },
   ],
 };

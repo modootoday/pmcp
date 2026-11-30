@@ -162,6 +162,138 @@ describe("pmcp sessions send, inbox, ack and reply", () => {
     ).toBe(1);
   });
 
+  it("supports read-only --history, --sent, --thread and --limit views without acking", async (t) => {
+    const { run, state } = project(t);
+    const m1 = JSON.parse(
+      (await run("sessions", "send", "--json", "--to", "alias:kit", "first"))
+        .output,
+    ).data;
+    const m2 = JSON.parse(
+      (await run("sessions", "send", "--json", "--to", "alias:bo", "for bo"))
+        .output,
+    ).data;
+    const m3 = JSON.parse(
+      (await run("sessions", "send", "--json", "--to", "alias:kit", "second"))
+        .output,
+    ).data;
+
+    // Reading inbox or --history never writes ack or delivered markers.
+    expect((await run("sessions", "inbox", "--by", "kit")).code).toBe(0);
+    expect(
+      (await run("sessions", "inbox", "--history", "--by", "kit")).code,
+    ).toBe(0);
+    expect(existsSync(join(state, "inbox", "@kit", `${m1.id}.ack`))).toBe(
+      false,
+    );
+    expect(existsSync(join(state, "inbox", "@kit", `${m1.id}.delivered`))).toBe(
+      false,
+    );
+
+    // Ack m1, leave m3 unread; --history shows both for kit and excludes bo's mail.
+    expect((await run("sessions", "ack", "--by", "kit", m1.id)).code).toBe(0);
+    const historyJson = JSON.parse(
+      (await run("sessions", "inbox", "--json", "--history", "--by", "kit"))
+        .output,
+    ).data;
+    expect(
+      historyJson.map((m: { id: string; acked: boolean }) => [m.id, m.acked]),
+    ).toEqual([
+      [m1.id, true],
+      [m3.id, false],
+    ]);
+    const historyText = (
+      await run("sessions", "inbox", "--history", "--by", "kit")
+    ).output;
+    expect(historyText).toContain(`${m1.id} [read] from operator`);
+    expect(historyText).toContain(`${m3.id} [unread] from operator`);
+    expect(historyText).not.toContain(m2.id);
+
+    // --limit returns only the latest N messages.
+    const limited = JSON.parse(
+      (
+        await run(
+          "sessions",
+          "inbox",
+          "--json",
+          "--history",
+          "--limit",
+          "1",
+          "--by",
+          "kit",
+        )
+      ).output,
+    ).data;
+    expect(limited.map((m: { id: string }) => m.id)).toEqual([m3.id]);
+
+    // Reply chain + --sent + --thread from any message in the chain.
+    const r1 = JSON.parse(
+      (
+        await run(
+          "sessions",
+          "reply",
+          "--json",
+          "--by",
+          "kit",
+          m1.id,
+          "working on it",
+        )
+      ).output,
+    ).data;
+    const r2 = JSON.parse(
+      (await run("sessions", "reply", "--json", r1.id, "thanks")).output,
+    ).data;
+
+    const sentByKit = JSON.parse(
+      (await run("sessions", "inbox", "--json", "--sent", "--by", "kit"))
+        .output,
+    ).data;
+    expect(sentByKit.map((m: { id: string }) => m.id)).toEqual([r1.id]);
+
+    const threadFromLeaf = JSON.parse(
+      (
+        await run(
+          "sessions",
+          "inbox",
+          "--json",
+          "--thread",
+          r2.id,
+          "--by",
+          "kit",
+        )
+      ).output,
+    ).data;
+    expect(threadFromLeaf.map((m: { id: string }) => m.id)).toEqual([
+      m1.id,
+      r1.id,
+      r2.id,
+    ]);
+    const threadText = (
+      await run("sessions", "inbox", "--thread", r1.id, "--by", "kit")
+    ).output;
+    expect(threadText).toContain(`(re ${m1.id})`);
+
+    // Validation: unknown thread id, bad limit, and conflicting mode flags.
+    expect(
+      (
+        await run(
+          "sessions",
+          "inbox",
+          "--thread",
+          "0000000000000-deadbeef",
+          "--by",
+          "kit",
+        )
+      ).code,
+    ).toBe(2);
+    expect(
+      (await run("sessions", "inbox", "--limit", "0", "--by", "kit")).code,
+    ).toBe(2);
+    expect(
+      (await run("sessions", "inbox", "--history", "--sent", "--by", "kit"))
+        .code,
+    ).toBe(2);
+  });
+
   it("checks selectors and resolves a worktree path when sending", async (t) => {
     const { root, run } = project(t);
     expect(

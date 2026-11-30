@@ -9,7 +9,12 @@ import {
 } from "../../cli/command.js";
 import { inferSession } from "../identity.js";
 import { ancestors } from "../liveness.js";
-import { inboxKey, normalizeSelector } from "../mailbox/select.js";
+import {
+  addressedTo,
+  inboxKey,
+  normalizeSelector,
+  sentBy,
+} from "../mailbox/select.js";
 import { isOperator } from "../operator-cli.js";
 import { pmcpCommand } from "../projector-cli.js";
 import type { Message, Recipient, SessionStore } from "../types.js";
@@ -179,11 +184,80 @@ export function reply(context: CommandContext): Promise<number> {
 const sender = (message: Message) =>
   message.from.alias ?? message.from.session?.slice(0, 8) ?? "unknown";
 
+function limitOf(context: CommandContext): number | undefined {
+  const raw = one(context.args, "limit");
+  if (raw === undefined) return undefined;
+  const count = Number(raw);
+  if (!Number.isSafeInteger(count) || count <= 0)
+    throw new ArgumentError("--limit takes a positive integer");
+  return count;
+}
+
+function threadOf<T extends Message>(messages: readonly T[], id: string): T[] {
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  const start = byId.get(id);
+  if (!start) return [];
+  let root = start;
+  const seen = new Set<string>([root.id]);
+  while (root.replyTo && !seen.has(root.replyTo)) {
+    const parent = byId.get(root.replyTo);
+    if (!parent) break;
+    seen.add(parent.id);
+    root = parent;
+  }
+  const children = new Map<string, T[]>();
+  for (const message of messages) {
+    if (!message.replyTo) continue;
+    const list = children.get(message.replyTo) ?? [];
+    list.push(message);
+    children.set(message.replyTo, list);
+  }
+  const thread: T[] = [];
+  const queue: T[] = [root];
+  const visited = new Set<string>([root.id]);
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    thread.push(current);
+    for (const child of children.get(current.id) ?? []) {
+      if (visited.has(child.id)) continue;
+      visited.add(child.id);
+      queue.push(child);
+    }
+  }
+  return thread.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export function inbox(context: CommandContext): number {
   const store = mailboxOf(context);
   const me = caller(context, store);
   const all = context.args.flags.has("all");
-  const messages = all ? store.mailbox.list() : store.mailbox.inbox(me);
+  const history = context.args.flags.has("history");
+  const sentOnly = context.args.flags.has("sent");
+  const threadId = one(context.args, "thread");
+  const modes = [all, history, sentOnly, threadId !== undefined].filter(
+    Boolean,
+  ).length;
+  if (modes > 1)
+    throw new ArgumentError(
+      "choose at most one of --all, --history, --sent, --thread",
+    );
+  const limit = limitOf(context);
+
+  let messages: Message[];
+  if (all) messages = store.mailbox.list();
+  else if (history)
+    messages = store.mailbox
+      .list()
+      .filter((message) => addressedTo(message, me) && !sentBy(message, me));
+  else if (sentOnly)
+    messages = store.mailbox.list().filter((message) => sentBy(message, me));
+  else if (threadId !== undefined) {
+    messages = threadOf(store.mailbox.list(), threadId);
+    if (messages.length === 0)
+      throw new ArgumentError(`no message ${threadId} found`);
+  } else messages = store.mailbox.inbox(me);
+
+  if (limit !== undefined) messages = messages.slice(-limit);
   const rows = messages.map((message) => ({
     ...message,
     acked: store.mailbox.acked(me.key, message.id),
@@ -193,11 +267,15 @@ export function inbox(context: CommandContext): number {
     return 0;
   }
   if (rows.length === 0) context.ui.results.line("no messages");
+  const showState = history || all || threadId !== undefined;
   for (const row of rows) {
+    const state = showState ? ` [${row.acked ? "read" : "unread"}]` : "";
+    const reply =
+      threadId !== undefined && row.replyTo ? ` (re ${row.replyTo})` : "";
     const subject = row.subject ? ` (${row.subject})` : "";
     const once = row.once ? " [once]" : "";
     context.ui.results.line(
-      `${row.id} from ${sender(row)} to ${row.to.join(", ")}${subject}${once}: ${row.body}`,
+      `${row.id}${state} from ${sender(row)} to ${row.to.join(", ")}${reply}${subject}${once}: ${row.body}`,
     );
   }
   return 0;

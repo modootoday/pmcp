@@ -56,7 +56,7 @@ export function noticeOf(
   if (earlier > 0)
     lines.push(`${earlier} earlier message(s) are still unacknowledged.`);
   lines.push(
-    `Read: ${pmcp} sessions inbox${as}`,
+    `Read (read-only; does not ack): ${pmcp} sessions inbox${as}`,
     `Acknowledge: ${pmcp} sessions ack <id>${as}`,
     `Reply: ${pmcp} sessions reply <id>${as} '<text>'`,
   );

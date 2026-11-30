@@ -77,6 +77,9 @@ describe("the pmcp command a session is told to run", () => {
     const command = "node '/w/node_modules/@modootoday/pmcp/dist/cli.js'";
     const notice = noticeOf([message], 0, 5, "s-1", command);
     expect(notice).toContain(
+      `Read (read-only; does not ack): ${command} sessions inbox --session s-1`,
+    );
+    expect(notice).toContain(
       `Acknowledge: ${command} sessions ack <id> --session s-1`,
     );
     expect(notice).toContain(

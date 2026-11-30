@@ -12,7 +12,8 @@ pmcp sessions
     unbroadcast  Withdraw the broadcasts
     sweep        Remove records whose process is gone
     send         Send a message to sessions
-    inbox        List your messages
+    inbox        List your messages (read-only; never acknowledges or consumes
+                 them)
     ack          Acknowledge messages by id
     reply        Answer a message
 
@@ -36,7 +37,13 @@ pmcp sessions
     --reply-to <id>   The message this one answers.
     --session <id>    Whose inbox: the session id that reads, sends or
                       acknowledges.
-    --all             List every unexpired message, not only yours.
+    --all             List every unexpired message, not only yours (read-only).
+    --history         Include acknowledged messages addressed to you
+                      (read-only).
+    --sent            List messages sent by you (read-only).
+    --thread <id>     Show the reply thread containing this message id
+                      (read-only).
+    --limit <n>       Show at most the latest N messages.
 
   Examples
     pmcp sessions
