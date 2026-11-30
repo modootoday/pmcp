@@ -66,11 +66,7 @@ pub fn snapshot_with_signals(s: &Session, t: &mut Term, signals: Option<&Signals
         ("exited", "process")
     } else if matched.authenticating.is_some() {
         ("authenticating", "screen")
-    } else if matched
-        .dialog
-        .as_deref()
-        .is_some_and(is_bootstrap_dialog)
-    {
+    } else if matched.dialog.as_deref().is_some_and(is_bootstrap_dialog) {
         ("dialog", "screen")
     } else if hooks_live && hook_phase != HookPhase::Unknown {
         if matched.dialog.is_some() {

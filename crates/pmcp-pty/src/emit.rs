@@ -205,22 +205,13 @@ pub fn normalize_event(
     let (kind, message, fully_idle): (&'static str, Option<String>, Option<bool>) = match raw_event
     {
         "SessionStart" | "session_start" | "session.created" => ("session_start", None, None),
-        "UserPromptSubmit"
-        | "BeforeAgent"
-        | "PreInvocation"
-        | "prompt"
-        | "turn_start"
+        "UserPromptSubmit" | "BeforeAgent" | "PreInvocation" | "prompt" | "turn_start"
         | "chat.message" => ("turn_start", None, None),
         "PreToolUse" | "BeforeTool" | "before_tool" | "tool_start" | "tool.execute.before" => {
             ("tool_start", None, None)
         }
-        "PostToolUse"
-        | "PostToolUseFailure"
-        | "AfterTool"
-        | "after_tool"
-        | "tool_end"
-        | "PermissionDenied"
-        | "tool.execute.after" => ("tool_end", None, None),
+        "PostToolUse" | "PostToolUseFailure" | "AfterTool" | "after_tool" | "tool_end"
+        | "PermissionDenied" | "tool.execute.after" => ("tool_end", None, None),
         "PermissionRequest" | "permission" | "permission.asked" => {
             let reason = str_at(payload, &["message", "reason", "permission"])
                 .or(tool.as_deref())
@@ -231,14 +222,8 @@ pub fn normalize_event(
             let reason = notification_waiting_reason(payload)?;
             ("waiting", Some(reason), None)
         }
-        "Stop"
-        | "StopFailure"
-        | "StopCancelled"
-        | "Interrupt"
-        | "AfterAgent"
-        | "stop"
-        | "turn_end"
-        | "session.idle" => {
+        "Stop" | "StopFailure" | "StopCancelled" | "Interrupt" | "AfterAgent" | "stop"
+        | "turn_end" | "session.idle" => {
             let msg = str_at(
                 payload,
                 &[
@@ -322,9 +307,8 @@ fn stdout_reply(
     let is_agy = explicit_harness
         .map(canonical_harness)
         .is_some_and(|h| h == "agy")
-        || payload.is_some_and(|p| {
-            p.get("hookEventName").is_some() || p.get("conversationId").is_some()
-        });
+        || payload
+            .is_some_and(|p| p.get("hookEventName").is_some() || p.get("conversationId").is_some());
     let ev = explicit_event.or_else(|| {
         payload.and_then(|p| str_at(p, &["hookEventName", "hook_event_name", "event"]))
     });
@@ -343,9 +327,11 @@ pub fn run(
     explicit_event: Option<&str>,
 ) -> Result<(), String> {
     let env: HashMap<String, String> = std::env::vars().collect();
-    let socket = socket_override
-        .map(Path::to_path_buf)
-        .or_else(|| env.get("PMCP_PTY_SOCKET").filter(|s| !s.is_empty()).map(Into::into));
+    let socket = socket_override.map(Path::to_path_buf).or_else(|| {
+        env.get("PMCP_PTY_SOCKET")
+            .filter(|s| !s.is_empty())
+            .map(Into::into)
+    });
     let session_id = env.get("PMCP_PTY_SESSION").filter(|s| !s.is_empty());
     let instance = env.get("PMCP_PTY_INSTANCE").filter(|s| !s.is_empty());
 

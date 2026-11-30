@@ -96,8 +96,8 @@ impl Daemon {
             return Err(Fail::new(Code::BadRequest, message));
         }
         let s = self.target(id, expect)?;
-        let marks_idle = kind == "session_start"
-            || (kind == "turn_end" && meta.fully_idle != Some(false));
+        let marks_idle =
+            kind == "session_start" || (kind == "turn_end" && meta.fully_idle != Some(false));
         if marks_idle {
             s.term().ever_idle = true;
         }

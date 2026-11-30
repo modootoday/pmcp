@@ -406,62 +406,24 @@ fn build_fleet_entries(
     let mut entries: Vec<(Line<'static>, Option<FleetHit>, Option<String>)> = Vec::new();
     let slot_of = |id: &str| order.iter().position(|row| row.id == id).unwrap_or(0);
 
-    let push_session_row = |entries: &mut Vec<(Line<'static>, Option<FleetHit>, Option<String>)>,
-                            s: &SessionInfo,
-                            slot: usize,
-                            two_line: bool| {
-        let is_target = app.target.as_ref() == Some(&s.id);
-        let (sym, badge, st_style) = status_visual(s, &g, &pal);
-        let sel = if is_target { g.focus_mark } else { " " };
-        let lead = if slot == 0 {
-            format!("{sel} {} {slot} ", g.star)
-        } else {
-            format!("{sel}{slot:>2} ")
-        };
-        let age = age_label(s.state_since, now_ms);
-        let role_tag = if slot == 0 { " MAIN" } else { "" };
-        let name: String = safe(&s.name).chars().take(12).collect();
-        let rt: String = safe(&s.runtime).chars().take(6).collect();
-        let line1 = Line::from(vec![
-            Span::styled(
-                format!("{lead}{name} "),
-                if is_target { pal.active_row } else { pal.header },
-            ),
-            Span::styled(format!("({rt}) "), pal.muted),
-            Span::styled(format!("{sym} [{badge}]{role_tag}"), st_style),
-        ]);
-        entries.push((line1, Some(FleetHit::Session(s.id.clone())), Some(s.id.clone())));
-
-        if two_line {
-            let pill = s
-                .git_pill
-                .as_deref()
-                .filter(|p| !p.is_empty() && *p != "clean")
-                .map(|p| format!("[{p}] "))
-                .unwrap_or_default();
-            let tool_tag = s
-                .active_tool
-                .as_deref()
-                .filter(|t| !t.is_empty() && matches!(s.status.as_str(), "busy" | "working"))
-                .map(|t| format!("tool:{} ", safe(t)))
-                .unwrap_or_default();
-            let act = s
-                .last_activity
-                .as_deref()
-                .map(safe)
-                .unwrap_or_else(|| s.cwd.as_deref().map(safe).unwrap_or_default());
-            let act_full = if tool_tag.is_empty() {
-                act
-            } else if act.is_empty() {
-                tool_tag.trim_end().to_string()
+    let push_session_row =
+        |entries: &mut Vec<(Line<'static>, Option<FleetHit>, Option<String>)>,
+         s: &SessionInfo,
+         slot: usize,
+         two_line: bool| {
+            let is_target = app.target.as_ref() == Some(&s.id);
+            let (sym, badge, st_style) = status_visual(s, &g, &pal);
+            let sel = if is_target { g.focus_mark } else { " " };
+            let lead = if slot == 0 {
+                format!("{sel} {} {slot} ", g.star)
             } else {
-                format!("{tool_tag}{act}")
+                format!("{sel}{slot:>2} ")
             };
-            let detail_budget = inner_w.saturating_sub(5 + pill.len() + age.len()).max(8);
-            let cut: String = act_full.chars().take(detail_budget).collect();
-            let line2 = Line::from(vec![
-                Span::styled("    ", pal.muted),
-                Span::styled(pill, pal.busy),
+            let age = age_label(s.state_since, now_ms);
+            let role_tag = if slot == 0 { " MAIN" } else { "" };
+            let name: String = safe(&s.name).chars().take(12).collect();
+            let rt: String = safe(&s.runtime).chars().take(6).collect();
+            let line1 = Line::from(vec![
                 Span::styled(
                     format!("{lead}{name} "),
                     if is_target {
@@ -486,13 +448,26 @@ fn build_fleet_entries(
                     .filter(|p| !p.is_empty() && *p != "clean")
                     .map(|p| format!("[{p}] "))
                     .unwrap_or_default();
+                let tool_tag = s
+                    .active_tool
+                    .as_deref()
+                    .filter(|t| !t.is_empty() && matches!(s.status.as_str(), "busy" | "working"))
+                    .map(|t| format!("tool:{} ", safe(t)))
+                    .unwrap_or_default();
                 let act = s
                     .last_activity
                     .as_deref()
                     .map(safe)
                     .unwrap_or_else(|| s.cwd.as_deref().map(safe).unwrap_or_default());
+                let act_full = if tool_tag.is_empty() {
+                    act
+                } else if act.is_empty() {
+                    tool_tag.trim_end().to_string()
+                } else {
+                    format!("{tool_tag}{act}")
+                };
                 let detail_budget = inner_w.saturating_sub(5 + pill.len() + age.len()).max(8);
-                let cut: String = act.chars().take(detail_budget).collect();
+                let cut: String = act_full.chars().take(detail_budget).collect();
                 let line2 = Line::from(vec![
                     Span::styled("    ", pal.muted),
                     Span::styled(pill, pal.busy),
@@ -873,7 +848,9 @@ pub fn pane_bottom_parts(
             let label = " LEASE ACTIVE [Ctrl-g r / Click: Release] ";
             spans.push(Span::styled("--", pal.control_border));
             spans.push(Span::styled(label, pal.control_badge));
-            let end_x = start_x.saturating_add(display_width(label) as u16).min(max_x);
+            let end_x = start_x
+                .saturating_add(display_width(label) as u16)
+                .min(max_x);
             if start_x < end_x {
                 control_hit = Some((start_x, end_x));
             }
@@ -881,7 +858,9 @@ pub fn pane_bottom_parts(
             let label = " [Click / Ctrl-g c: Take Control] ";
             spans.push(Span::styled("--", pal.border));
             spans.push(Span::styled(label, pal.pill_fg));
-            let end_x = start_x.saturating_add(display_width(label) as u16).min(max_x);
+            let end_x = start_x
+                .saturating_add(display_width(label) as u16)
+                .min(max_x);
             if start_x < end_x {
                 control_hit = Some((start_x, end_x));
             }

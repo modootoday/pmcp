@@ -17,10 +17,7 @@ fn session_file(home: &str, pid: u32) -> Option<Value> {
 // Authoritative fallback status from Claude Code's own session file when hooks are not installed.
 pub fn session_status(home: &str, pid: u32) -> Option<String> {
     if let Some(file) = session_file(home, pid) {
-        return file
-            .get("status")
-            .and_then(Value::as_str)
-            .map(String::from);
+        return file.get("status").and_then(Value::as_str).map(String::from);
     }
     #[cfg(unix)]
     let found = crate::reap::tree(pid)

@@ -328,12 +328,17 @@ fn sole_viewer_auto_resizes_after_external_detach_and_never_shrinks_on_release()
     solo.status = "idle".into();
     solo.active_tool = None;
     app.update(Event::Sessions(vec![solo]));
-    assert_eq!(keys(&mut app, "^c"), vec![Effect::Acquire { id: "w1".into() }]);
+    assert_eq!(
+        keys(&mut app, "^c"),
+        vec![Effect::Acquire { id: "w1".into() }]
+    );
     app.update(Event::Leased { token: "t".into() });
     app.update(Event::Writable { serial: 2 });
     let released = keys(&mut app, "^r");
     assert!(
-        !released.iter().any(|e| matches!(e, Effect::ResizePty { .. })),
+        !released
+            .iter()
+            .any(|e| matches!(e, Effect::ResizePty { .. })),
         "sole viewer release must not shrink session: {released:?}"
     );
 }

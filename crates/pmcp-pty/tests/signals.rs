@@ -157,18 +157,27 @@ while True:
 
     // Once hooks report, Hook FSM becomes authoritative regardless of terminal redraws.
     assert_eq!(
-        host.req(json!({ "op": "event", "id": id, "kind": "session_start", "harness": "claude" }))["ok"],
+        host.req(json!({ "op": "event", "id": id, "kind": "session_start", "harness": "claude" }))
+            ["ok"],
         true
     );
     let obs = host.req(json!({ "op": "observe", "id": id }));
-    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("idle"), json!("hook")), "{obs}");
+    assert_eq!(
+        (obs["status"].clone(), obs["state_source"].clone()),
+        (json!("idle"), json!("hook")),
+        "{obs}"
+    );
 
     assert_eq!(
         host.req(json!({ "op": "event", "id": id, "kind": "turn_start" }))["ok"],
         true
     );
     let obs = host.req(json!({ "op": "observe", "id": id }));
-    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("busy"), json!("hook")), "{obs}");
+    assert_eq!(
+        (obs["status"].clone(), obs["state_source"].clone()),
+        (json!("busy"), json!("hook")),
+        "{obs}"
+    );
 
     assert_eq!(
         host.req(json!({ "op": "event", "id": id, "kind": "tool_start", "tool": "Bash", "tool_call_id": "t1" }))["ok"],
@@ -179,7 +188,9 @@ while True:
     assert_eq!(obs["active_tool"], "Bash", "{obs}");
 
     assert_eq!(
-        host.req(json!({ "op": "event", "id": id, "kind": "waiting", "message": "permission_prompt" }))["ok"],
+        host.req(
+            json!({ "op": "event", "id": id, "kind": "waiting", "message": "permission_prompt" })
+        )["ok"],
         true
     );
     let obs = host.req(json!({ "op": "observe", "id": id }));
@@ -191,7 +202,11 @@ while True:
         true
     );
     let obs = host.req(json!({ "op": "observe", "id": id }));
-    assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("idle"), json!("hook")), "{obs}");
+    assert_eq!(
+        (obs["status"].clone(), obs["state_source"].clone()),
+        (json!("idle"), json!("hook")),
+        "{obs}"
+    );
     assert_eq!(obs["active_tool"], Value::Null, "{obs}");
 }
 
@@ -239,15 +254,27 @@ fn emit_cli_is_noop_without_env_and_updates_daemon_fsm_when_hosted() {
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
     };
 
-    send("claude", json!({ "hook_event_name": "SessionStart", "session_id": "rt-emit" }));
-    assert_eq!(host.req(json!({ "op": "observe", "id": id }))["status"], "idle");
+    send(
+        "claude",
+        json!({ "hook_event_name": "SessionStart", "session_id": "rt-emit" }),
+    );
+    assert_eq!(
+        host.req(json!({ "op": "observe", "id": id }))["status"],
+        "idle"
+    );
 
-    send("claude", json!({ "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "u1" }));
+    send(
+        "claude",
+        json!({ "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "u1" }),
+    );
     let obs = host.req(json!({ "op": "observe", "id": id }));
     assert_eq!(obs["status"], "busy", "{obs}");
     assert_eq!(obs["active_tool"], "Read", "{obs}");
 
-    send("claude", json!({ "hook_event_name": "Stop", "last_assistant_message": "ok" }));
+    send(
+        "claude",
+        json!({ "hook_event_name": "Stop", "last_assistant_message": "ok" }),
+    );
     let obs = host.req(json!({ "op": "observe", "id": id }));
     assert_eq!(obs["status"], "idle", "{obs}");
     assert_eq!(obs["active_tool"], Value::Null, "{obs}");
