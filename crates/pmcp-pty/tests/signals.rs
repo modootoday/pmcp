@@ -194,3 +194,61 @@ while True:
     assert_eq!((obs["status"].clone(), obs["state_source"].clone()), (json!("idle"), json!("hook")), "{obs}");
     assert_eq!(obs["active_tool"], Value::Null, "{obs}");
 }
+
+#[test]
+fn emit_cli_is_noop_without_env_and_updates_daemon_fsm_when_hosted() {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    // Unhosted call without PMCP_PTY_* env must print `{}` and exit 0 without touching any socket.
+    let noop = Command::new(env!("CARGO_BIN_EXE_pmcp-pty"))
+        .args(["emit", "--harness", "claude"])
+        .env_remove("PMCP_PTY_SOCKET")
+        .env_remove("PMCP_PTY_SESSION")
+        .env_remove("PMCP_PTY_INSTANCE")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(noop.status.success());
+    assert_eq!(String::from_utf8_lossy(&noop.stdout).trim(), "{}");
+
+    let host = Host::start_with("sig-emit", &fixture("fake.toml"));
+    let r = fake(&host, "fake", agent(), false);
+    let id = r["id"].as_str().unwrap().to_string();
+    let instance = r["instance"].as_str().unwrap().to_string();
+
+    let send = |harness: &str, payload: Value| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pmcp-pty"))
+            .args(["emit", "--harness", harness])
+            .env("PMCP_PTY_SOCKET", &host.socket)
+            .env("PMCP_PTY_SESSION", &id)
+            .env("PMCP_PTY_INSTANCE", &instance)
+            .env_remove("GROK_WORKSPACE_ROOT")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "{}");
+    };
+
+    send("claude", json!({ "hook_event_name": "SessionStart", "session_id": "rt-emit" }));
+    assert_eq!(host.req(json!({ "op": "observe", "id": id }))["status"], "idle");
+
+    send("claude", json!({ "hook_event_name": "PreToolUse", "tool_name": "Read", "tool_use_id": "u1" }));
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!(obs["status"], "busy", "{obs}");
+    assert_eq!(obs["active_tool"], "Read", "{obs}");
+
+    send("claude", json!({ "hook_event_name": "Stop", "last_assistant_message": "ok" }));
+    let obs = host.req(json!({ "op": "observe", "id": id }));
+    assert_eq!(obs["status"], "idle", "{obs}");
+    assert_eq!(obs["active_tool"], Value::Null, "{obs}");
+}

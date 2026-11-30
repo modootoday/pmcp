@@ -15,6 +15,7 @@ mod driver_acp;
 mod driver_claude;
 mod driver_codex;
 mod driver_http;
+pub mod emit;
 pub mod error;
 pub mod fixtures;
 mod guard;

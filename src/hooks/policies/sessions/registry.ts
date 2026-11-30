@@ -65,7 +65,9 @@ export const registry: Policy<object> = {
     const session = input.session.id;
     if (!session) return pass;
     if (input.event === "session_end") {
+      const exiting = ctx.store.registry.get(session);
       ctx.store.registry.remove(session);
+      notifyHost(exiting, input, ctx.store.dir);
       return pass;
     }
     const known = ctx.store.registry.get(session);

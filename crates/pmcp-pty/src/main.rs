@@ -1,11 +1,12 @@
 use pmcp_pty::paths::default_socket;
-use pmcp_pty::{attach, client, daemon, fixtures, profile};
+use pmcp_pty::{attach, client, daemon, emit, fixtures, profile};
 use std::path::PathBuf;
 
 const USAGE: &str = "usage:
   pmcp-pty daemon [--socket <path>] [--profiles <file.toml>] [--fixtures <dir>] [--host <approval dir> | --answers <file.toml>]
   pmcp-pty attach <name|id> [--socket <path>] [--read-only | --lease <token>]
   pmcp-pty call [--socket <path>] '<json request>'
+  pmcp-pty emit [--harness <claude|codex|gemini|agy|grok|opencode>] [--event <name>] [--socket <path>]
   pmcp-pty profiles [--profiles <file.toml>] [--check <fixtures dir> [--seed]]
 The socket defaults to PMCP_PTY_SOCKET, then $XDG_RUNTIME_DIR/pmcp-pty.sock, then on macOS
 $TMPDIR/pmcp-pty-<uid>/pmcp-pty.sock. Linux and macOS only.";
@@ -19,6 +20,8 @@ struct Args {
     answers: Option<PathBuf>,
     host: Option<PathBuf>,
     check: Option<PathBuf>,
+    harness: Option<String>,
+    event: Option<String>,
     read_only: bool,
     lease: Option<String>,
     seed: bool,
@@ -40,6 +43,8 @@ fn parse_args(raw: Vec<String>) -> Result<Args, String> {
             "--answers" => args.answers = Some(path("--answers")?),
             "--host" => args.host = Some(path("--host")?),
             "--check" => args.check = Some(path("--check")?),
+            "--harness" => args.harness = Some(it.next().ok_or("--harness needs a name")?),
+            "--event" => args.event = Some(it.next().ok_or("--event needs a name")?),
             "--read-only" => args.read_only = true,
             "--lease" => args.lease = Some(it.next().ok_or("--lease needs a token")?),
             "--seed" => args.seed = true,
@@ -88,6 +93,11 @@ fn run() -> Result<(), String> {
             let request = args.positional.get(1).ok_or(USAGE)?;
             client::call(&socket()?, request)
         }
+        "emit" => emit::run(
+            args.socket.as_deref(),
+            args.harness.as_deref(),
+            args.event.as_deref(),
+        ),
         "profiles" => {
             let set = load_profiles(args.profiles.as_ref())?;
             let Some(dir) = &args.check else {
