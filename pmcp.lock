@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "pmcp_version": "0.43.1",
+  "pmcp_version": "0.44.0",
   "outputs": [
     {
       "path": ".claude/skills/pmcp-release",
