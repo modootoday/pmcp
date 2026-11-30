@@ -123,7 +123,9 @@ export async function* streamContinuityHistory(options: {
     const info = await file.stat();
     if (
       !info.isFile() ||
-      (options.runtime !== "claude" && info.size > 32 * 1024 * 1024)
+      (options.runtime !== "claude" &&
+        options.runtime !== "antigravity" &&
+        info.size > 32 * 1024 * 1024)
     )
       throw new Error("invalid_history_file");
     let sequence = 0;
