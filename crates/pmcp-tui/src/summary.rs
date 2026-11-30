@@ -250,6 +250,24 @@ pub fn bottom_bar_line(app: &App) -> (Line<'static>, Vec<(u16, u16, Action)>) {
     let mut spans = vec![Span::styled(" ", pal.bar_bg)];
     let mut hits = Vec::new();
     let mut x = 1u16;
+    if let Some(note) = app.active_notice() {
+        if app.phase == Phase::Controlled {
+            let g = Glyphs::for_ascii(app.ascii_borders);
+            let badge = format!("{} CONTROL ON {} ", g.badge_l, g.badge_r);
+            x += display_width(&badge) as u16;
+            spans.push(Span::styled(badge, pal.control_badge));
+        }
+        let msg = format!(" {} ", safe(note));
+        x += display_width(&msg) as u16;
+        spans.push(Span::styled(msg, pal.dialog));
+        let dismiss = " [Esc: dismiss]";
+        let dw = display_width(dismiss) as u16;
+        hits.push((x, x + dw, Action::Dismiss));
+        x += dw;
+        spans.push(Span::styled(dismiss, pal.muted));
+        spans.push(Span::styled("  ", pal.bar_bg));
+        x += 2;
+    }
     for (idx, (label, action, style)) in pills.into_iter().enumerate() {
         if idx > 0 {
             spans.push(Span::styled(" ", pal.bar_bg));

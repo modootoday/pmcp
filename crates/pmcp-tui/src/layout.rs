@@ -77,6 +77,14 @@ pub fn large_modal_inner(cols: u16, rows: u16, compact: bool) -> Rect {
     pane_inner(centered_rect(84, 78, 60, 16, body))
 }
 
+pub fn failure_toast_rect(main: Rect) -> Option<Rect> {
+    if main.width < 30 || main.height < 6 {
+        return None;
+    }
+    let toast_w = main.width.saturating_sub(4).min(88);
+    Some(Rect::new(main.x + 2, main.y + main.height - 5, toast_w, 4))
+}
+
 pub fn dock_sections(dock: Rect) -> (Rect, Option<Rect>) {
     if dock.height >= 16 {
         let ev_h = 5u16;

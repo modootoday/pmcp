@@ -3,7 +3,8 @@ pub use crate::events::{Effect, Event, Failure, Panel, Phase, SessionInfo};
 use crate::input;
 use crate::keys::{KeymapPreset, Keys, Outcome};
 use crate::layout::{
-    LayoutConfig, LayoutKind, MAX_DOCK_COLS, MIN_DOCK_COLS, dock_sections, pane_inner, plan_with,
+    LayoutConfig, LayoutKind, MAX_DOCK_COLS, MIN_DOCK_COLS, dock_sections, failure_toast_rect,
+    pane_inner, plan_with,
 };
 use crate::modals::{
     LifecycleModal, LifecycleOp, LifecycleOutcome, PaletteModal, PaletteOutcome, SpawnModal,
@@ -19,6 +20,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
+const NOTICE_TTL: Duration = Duration::from_secs(5);
 
 // The whole workspace as data: events in, effects out. The terminal, pmcp-pty and the pmcp CLI
 // are reached only through effects, so tests drive every transition without either.
@@ -70,6 +72,7 @@ pub struct App {
     pub spawn_modal: Option<SpawnModal>,
     pub lifecycle_modal: Option<LifecycleModal>,
     pub notice: Option<String>,
+    pub(crate) notice_at: Option<Instant>,
     pub theme: ThemeKind,
     pub group_by: GroupBy,
     pub dock_idle_collapsed: bool,
@@ -94,6 +97,7 @@ pub struct App {
     pub(crate) last_fleet_click: Option<(String, Instant)>,
     pub(crate) dragging_dock_border: bool,
     pub(crate) pane_drag: Option<((usize, usize), (usize, usize))>,
+    last_ticker_raw: Option<String>,
 }
 
 impl App {
@@ -134,6 +138,7 @@ impl App {
             spawn_modal: None,
             lifecycle_modal: None,
             notice: None,
+            notice_at: None,
             theme: ThemeKind::Dark,
             group_by: GroupBy::Status,
             dock_idle_collapsed: false,
@@ -158,6 +163,7 @@ impl App {
             last_fleet_click: None,
             dragging_dock_border: false,
             pane_drag: None,
+            last_ticker_raw: None,
         }
     }
 
@@ -266,6 +272,27 @@ impl App {
         })
     }
 
+    pub(crate) fn set_notice(&mut self, msg: String) {
+        self.notice = Some(msg);
+        self.notice_at = Some(Instant::now());
+    }
+
+    pub(crate) fn clear_notice(&mut self) {
+        self.notice = None;
+        self.notice_at = None;
+    }
+
+    pub(crate) fn active_notice(&self) -> Option<&str> {
+        let msg = self.notice.as_deref()?;
+        if self
+            .notice_at
+            .is_some_and(|at| Instant::now().saturating_duration_since(at) > NOTICE_TTL)
+        {
+            return None;
+        }
+        Some(msg)
+    }
+
     pub fn update(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Key(k) => match self.keys.feed(k) {
@@ -306,8 +333,15 @@ impl App {
                             .into_iter()
                             .collect()
                     }
-                    // Not holding control: q detaches cleanly, ? opens help, Space folds IDLE.
+                    // Not holding control: q detaches cleanly, Esc clears toast, ? opens help, Space folds IDLE.
                     _ if self.phase == Phase::ReadOnly && k.modifiers.is_empty() => match k.code {
+                        crossterm::event::KeyCode::Esc
+                            if self.failure.is_some() || self.notice.is_some() =>
+                        {
+                            self.failure = None;
+                            self.clear_notice();
+                            Vec::new()
+                        }
                         crossterm::event::KeyCode::Char('q') => vec![Effect::Quit],
                         crossterm::event::KeyCode::Char('?') => {
                             self.act(crate::keys::Action::Help)
@@ -378,7 +412,7 @@ impl App {
             Event::OpNotice(msg) => {
                 self.failure = None;
                 self.push_ticker(msg.clone());
-                self.notice = Some(msg);
+                self.set_notice(msg);
                 Vec::new()
             }
             Event::GitDiff { id, lines } => {
@@ -409,6 +443,12 @@ impl App {
     }
 
     fn on_sessions(&mut self, list: Vec<SessionInfo>) -> Vec<Effect> {
+        if self
+            .notice_at
+            .is_some_and(|at| Instant::now().saturating_duration_since(at) > NOTICE_TTL)
+        {
+            self.clear_notice();
+        }
         let mut effects = Vec::new();
         let current_dialogs: BTreeSet<String> = list
             .iter()
@@ -522,6 +562,8 @@ impl App {
         {
             self.last_worker = Some(prev);
             self.last_dock_scroll = Some(self.dock_scroll);
+            self.failure = None;
+            self.clear_notice();
         }
         self.target = target;
         self.parser = None;
@@ -888,6 +930,18 @@ impl App {
                     return Vec::new();
                 };
                 let (x, y) = (m.column, m.row);
+                // 0. Click anywhere inside the floating ERROR toast to dismiss it.
+                if self.failure.is_some()
+                    && self.panel == Panel::Native
+                    && let Some(toast) = failure_toast_rect(p.main)
+                    && x >= toast.x
+                    && x < toast.x + toast.width
+                    && y >= toast.y
+                    && y < toast.y + toast.height
+                {
+                    self.failure = None;
+                    return Vec::new();
+                }
                 // 1. Top bar clickable [!] dialog badge.
                 if y == p.top_bar.y
                     && let (_, Some((d_start, d_end))) = top_bar_line(self, 0)
@@ -1078,7 +1132,7 @@ impl App {
                 {
                     let text = extract_screen_selection(p.screen(), start, end);
                     if !text.is_empty() {
-                        self.notice = Some(format!(
+                        self.set_notice(format!(
                             "Copied {} chars via OSC 52",
                             text.chars().count()
                         ));
@@ -1091,7 +1145,7 @@ impl App {
         }
     }
 
-    fn click_fleet_session(&mut self, id: String) -> Vec<Effect> {
+    pub(crate) fn click_fleet_session(&mut self, id: String) -> Vec<Effect> {
         let now = Instant::now();
         let double = self
             .last_fleet_click
@@ -1100,12 +1154,30 @@ impl App {
         self.last_fleet_click = Some((id.clone(), now));
         self.panel = Panel::Native;
         if double {
+            let busy_name = self
+                .sessions
+                .iter()
+                .find(|s| s.id == id && matches!(s.status.as_str(), "busy" | "working"))
+                .map(|s| s.name.clone());
+            if let Some(name) = busy_name {
+                let effects = self.observe_session(id);
+                self.failure = None;
+                self.set_notice(format!(
+                    "{} is mid-turn; staying in OBSERVE",
+                    crate::summary::safe(&name)
+                ));
+                return effects;
+            }
             return self.focus_and_control(id);
         }
         self.observe_session(id)
     }
 
     pub(crate) fn observe_session(&mut self, id: String) -> Vec<Effect> {
+        if self.target.as_ref() != Some(&id) {
+            self.failure = None;
+            self.clear_notice();
+        }
         if self.phase != Phase::ReadOnly {
             self.pending_focus_control = None;
             if matches!(self.phase, Phase::Controlled | Phase::Connecting) {
@@ -1130,10 +1202,15 @@ impl App {
     }
 
     pub(crate) fn push_ticker(&mut self, msg: String) {
+        if self.last_ticker_raw.as_deref() == Some(msg.as_str()) {
+            return;
+        }
+        self.last_ticker_raw = Some(msg.clone());
+        let stamped = format!("{} {msg}", current_hhmm());
         if self.event_ticker.len() >= 32 {
             self.event_ticker.pop_front();
         }
-        self.event_ticker.push_back(msg);
+        self.event_ticker.push_back(stamped);
     }
 
     fn git_diff_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
@@ -1236,6 +1313,26 @@ pub(crate) fn extract_screen_selection(
         out.push(line.trim_end().to_string());
     }
     out.join("\n")
+}
+
+fn current_hhmm() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    #[cfg(unix)]
+    {
+        let t = secs as libc::time_t;
+        let mut tm = std::mem::MaybeUninit::<libc::tm>::zeroed();
+        // SAFETY: localtime_r initializes tm from valid pointers t and tm.as_mut_ptr().
+        let ok = unsafe { !libc::localtime_r(&t, tm.as_mut_ptr()).is_null() };
+        if ok {
+            // SAFETY: localtime_r returned non-null, so tm is initialized.
+            let tm = unsafe { tm.assume_init() };
+            return format!("{:02}:{:02}", tm.tm_hour, tm.tm_min);
+        }
+    }
+    let day = secs % 86_400;
+    format!("{:02}:{:02}", day / 3_600, (day % 3_600) / 60)
 }
 
 const WRITER_LOST: &str =

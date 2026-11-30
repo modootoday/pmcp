@@ -553,7 +553,7 @@ fn m10_prefix_armed_mouse_parity_border_clean_copy_and_accessibility() {
 
     let mut app = App::new(160, 48);
     let mut w1 = session("w1", false, true);
-    w1.status = "working".into();
+    w1.status = "idle".into();
     w1.git_branch = Some("main".into());
     w1.git_pill = Some("M2 +5/-1".into());
     app.update(Event::Sessions(vec![session("m", true, true), w1]));
@@ -716,4 +716,154 @@ fn m10_floating_modal_clears_adjacent_wide_cjk_cells_and_polishes_chrome() {
             modal.x
         );
     }
+}
+
+#[test]
+fn double_clicking_busy_fleet_row_stays_read_only_with_soft_notice() {
+    let mut app = App::new(160, 48);
+    let mut busy_w1 = session("w1", false, true);
+    busy_w1.status = "busy".into();
+    let mut working_w2 = session("w2", false, true);
+    working_w2.status = "working".into();
+    app.update(Event::Sessions(vec![session("m", true, true), busy_w1, working_w2]));
+
+    let eff1 = app.click_fleet_session("w1".into());
+    assert!(eff1.iter().any(|e| matches!(e, Effect::Attach { id, read_only: true, .. } if id == "w1")));
+    let eff2 = app.click_fleet_session("w1".into());
+    assert!(
+        !eff2.iter().any(|e| matches!(e, Effect::Acquire { .. })),
+        "unexpected Acquire: {eff2:?}"
+    );
+    assert_eq!(app.phase, crate::events::Phase::ReadOnly);
+    assert!(app.failure.is_none());
+    assert_eq!(app.notice.as_deref(), Some("n-w1 is mid-turn; staying in OBSERVE"));
+    let scr = screen(&app, 160, 48);
+    assert!(scr.contains("n-w1 is mid-turn; staying in OBSERVE"), "{scr}");
+
+    app.click_fleet_session("w2".into());
+    let eff_w2 = app.click_fleet_session("w2".into());
+    assert!(!eff_w2.iter().any(|e| matches!(e, Effect::Acquire { .. })));
+    assert_eq!(app.notice.as_deref(), Some("n-w2 is mid-turn; staying in OBSERVE"));
+}
+
+#[test]
+fn explicit_target_busy_control_failure_softens_to_notice_with_desk_name() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Sessions(vec![session("m", true, true), session("w1", false, true)]));
+    keys(&mut app, "^1");
+    keys(&mut app, "^c");
+    assert_eq!(app.phase, crate::events::Phase::Acquiring);
+
+    let busy = crate::events::Failure::new("control", "target_busy", "mid-turn");
+    let eff = app.update(Event::ControlFailed(busy));
+    assert_eq!(eff, vec![attach("w1", 3)]);
+    assert_eq!(app.phase, crate::events::Phase::ReadOnly);
+    assert!(app.failure.is_none());
+    assert_eq!(app.notice.as_deref(), Some("n-w1 is mid-turn; staying in OBSERVE"));
+}
+
+#[test]
+fn failure_clears_on_session_switch_but_stays_on_same_target_error() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Sessions(vec![
+        session("m", true, true),
+        session("w1", false, true),
+        session("w2", false, true),
+    ]));
+    // Same-session non-busy ControlFailed retains failure box.
+    keys(&mut app, "^c");
+    let refused = crate::events::Failure::new("attach", "attach_refused", "busy");
+    app.update(Event::ControlFailed(refused));
+    assert!(app.failure.is_some());
+
+    // Switching via observe_session clears failure.
+    app.observe_session("w1".into());
+    assert!(app.failure.is_none());
+
+    // Switching via Alt+Down, Alt+0, and Alt+2 clears failure.
+    app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)));
+    assert!(app.failure.is_none());
+
+    app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Char('0'), KeyModifiers::ALT)));
+    assert!(app.failure.is_none());
+
+    app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
+    app.update(Event::Key(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::ALT)));
+    assert!(app.failure.is_none());
+
+    // Clicking another fleet row clears failure too.
+    app.failure = Some(crate::events::Failure::new("x", "y", "hint"));
+    app.click_fleet_session("w1".into());
+    assert!(app.failure.is_none());
+}
+
+#[test]
+fn esc_and_click_inside_error_box_dismiss_failure_toast() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Sessions(vec![session("m", true, true)]));
+    app.failure = Some(crate::events::Failure::new("control", "err", "some error"));
+    let scr = screen(&app, 160, 48);
+    assert!(scr.contains("[Click / Esc / Ctrl-g !: dismiss]"), "{scr}");
+
+    // Esc in ReadOnly + Native clears failure.
+    let eff = app.update(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+    assert!(eff.is_empty());
+    assert!(app.failure.is_none());
+
+    // Click inside failure_toast_rect clears failure.
+    app.failure = Some(crate::events::Failure::new("control", "err", "some error"));
+    let p = crate::layout::plan_with(160, 48, app.layout).unwrap();
+    let toast = crate::layout::failure_toast_rect(p.main).unwrap();
+    let click = crossterm::event::MouseEvent {
+        kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        column: toast.x + 2,
+        row: toast.y + 1,
+        modifiers: KeyModifiers::NONE,
+    };
+    let eff = app.update(Event::Mouse(click));
+    assert!(eff.is_empty());
+    assert!(app.failure.is_none());
+
+    // While Controlled, Esc still forwards to the PTY.
+    keys(&mut app, "^c");
+    app.update(Event::Leased { token: "t".into() });
+    app.update(Event::Writable { serial: 2 });
+    assert_eq!(app.phase, crate::events::Phase::Controlled);
+    let eff = app.update(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+    assert_eq!(
+        eff,
+        vec![Effect::Input {
+            serial: 2,
+            bytes: vec![0x1b],
+        }]
+    );
+}
+
+#[test]
+fn push_ticker_prefixes_hhmm_and_deduplicates_consecutive_events() {
+    let mut app = App::new(160, 48);
+    app.push_ticker("dialog: nova (claude)".into());
+    app.push_ticker("dialog: nova (claude)".into());
+    app.push_ticker("dialog: ari (agy)".into());
+    app.push_ticker("dialog: nova (claude)".into());
+
+    assert_eq!(app.event_ticker.len(), 3);
+    for entry in &app.event_ticker {
+        let bytes = entry.as_bytes();
+        assert!(
+            bytes.len() > 6
+                && bytes[0].is_ascii_digit()
+                && bytes[1].is_ascii_digit()
+                && bytes[2] == b':'
+                && bytes[3].is_ascii_digit()
+                && bytes[4].is_ascii_digit()
+                && bytes[5] == b' ',
+            "missing HH:MM prefix in {entry:?}"
+        );
+    }
+    assert!(app.event_ticker[0].ends_with(" dialog: nova (claude)"));
+    assert!(app.event_ticker[1].ends_with(" dialog: ari (agy)"));
+    assert!(app.event_ticker[2].ends_with(" dialog: nova (claude)"));
 }

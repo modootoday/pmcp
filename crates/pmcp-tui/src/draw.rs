@@ -1,6 +1,8 @@
 use crate::approval::approval_lines;
 use crate::keys::HELP_LINES;
-use crate::layout::{LayoutKind, Mode, centered_rect, dock_sections, pane_inner, plan_with};
+use crate::layout::{
+    LayoutKind, Mode, centered_rect, dock_sections, failure_toast_rect, pane_inner, plan_with,
+};
 use crate::screen::ScreenView;
 use crate::state::{App, Panel, Phase, SessionInfo};
 use crate::summary::{
@@ -183,11 +185,8 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
     if let Some(f) = &app.failure
         && app.panel == Panel::Native
-        && p.main.width >= 30
-        && p.main.height >= 6
+        && let Some(toast) = failure_toast_rect(p.main)
     {
-        let toast_w = p.main.width.saturating_sub(4).min(88);
-        let toast = Rect::new(p.main.x + 2, p.main.y + p.main.height - 5, toast_w, 4);
         clear_modal_edges(frame, toast);
         frame.render_widget(Clear, toast);
         let blk = Block::default()
@@ -200,7 +199,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
                 pal.dialog_urgent,
             ))
             .title_bottom(Line::from(Span::styled(
-                " [Ctrl-g !: dismiss | ?: keys] ",
+                " [Click / Esc / Ctrl-g !: dismiss] ",
                 pal.muted,
             )));
         let inner_t = pane_inner(toast);

@@ -88,7 +88,16 @@ impl App {
                 Vec::new()
             }
             Event::ControlFailed(f) => {
-                self.failure = Some(f);
+                if f.code == "target_busy" {
+                    let name = self
+                        .target_info()
+                        .map(|s| crate::summary::safe(&s.name))
+                        .unwrap_or_else(|| "session".into());
+                    self.failure = None;
+                    self.set_notice(format!("{name} is mid-turn; staying in OBSERVE"));
+                } else {
+                    self.failure = Some(f);
+                }
                 if self.token.is_some() {
                     return self.begin_release(None);
                 }

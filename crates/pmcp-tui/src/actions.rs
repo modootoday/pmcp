@@ -22,7 +22,7 @@ impl App {
             }
             Action::Dismiss => {
                 self.failure = None;
-                self.notice = None;
+                self.clear_notice();
                 Vec::new()
             }
             Action::Palette => {
@@ -143,12 +143,12 @@ impl App {
             }
             Action::CycleGroupBy => {
                 self.group_by = self.group_by.next();
-                self.notice = Some(format!("Dock group: {}", self.group_by.label()));
+                self.set_notice(format!("Dock group: {}", self.group_by.label()));
                 Vec::new()
             }
             Action::CycleTheme => {
                 self.theme = self.theme.next();
-                self.notice = Some(format!("Theme: {}", self.theme.label()));
+                self.set_notice(format!("Theme: {}", self.theme.label()));
                 Vec::new()
             }
             Action::Control => self.acquire(),
