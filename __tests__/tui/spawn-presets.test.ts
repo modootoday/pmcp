@@ -1,8 +1,9 @@
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, type TestContext } from "vitest";
 
 import {
+  dropSpawnArguments,
   spawnArguments,
   spawnPresets,
 } from "../../src/tui/startup/spawn-presets.js";
@@ -62,5 +63,8 @@ describe("spawn presets handed to pmcp-tui", () => {
       "--spawn-presets",
     ]);
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(spawnPresets(tui));
+    dropSpawnArguments(args);
+    expect(existsSync(dirname(file))).toBe(false);
+    dropSpawnArguments(["--project-root", "/repo"]);
   });
 });

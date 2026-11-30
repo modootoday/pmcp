@@ -41,8 +41,40 @@ fn session_dir(base: &Path) -> Result<PathBuf, Fail> {
     Ok(base.to_path_buf())
 }
 
+// A systemd-run scope in front of the runtime: its words up to and including the separator.
+fn wrapper_len(argv: &[String]) -> usize {
+    let first = argv.first().map(String::as_str).unwrap_or_default();
+    if Path::new(first).file_name().and_then(|n| n.to_str()) != Some("systemd-run") {
+        return 0;
+    }
+    argv.iter().position(|a| a == "--").map_or(0, |at| at + 1)
+}
+
 /// The TUI's argv, the channel it sets up and the helper to start first, for the delivery kind.
+/// A resource scope the caller put in front of the runtime is kept in front of both.
 pub fn prepare(
+    delivery: &str,
+    argv: Vec<String>,
+    env: &[(String, String)],
+    dir: &Path,
+    codex_writable_roots: &[String],
+) -> Result<(Vec<String>, Channel, Option<HelperSpec>), Fail> {
+    let cut = wrapper_len(&argv);
+    if cut == 0 || cut == argv.len() {
+        return prepare_runtime(delivery, argv, env, dir, codex_writable_roots);
+    }
+    let wrapper = argv[..cut].to_vec();
+    let runtime = argv[cut..].to_vec();
+    let (tui, channel, helper) = prepare_runtime(delivery, runtime, env, dir, codex_writable_roots)?;
+    let wrapped = |inner: Vec<String>| [wrapper.clone(), inner].concat();
+    let helper = helper.map(|h| HelperSpec {
+        argv: wrapped(h.argv.clone()),
+        ..h
+    });
+    Ok((wrapped(tui), channel, helper))
+}
+
+fn prepare_runtime(
     delivery: &str,
     argv: Vec<String>,
     env: &[(String, String)],
@@ -160,6 +192,30 @@ mod tests {
             ]
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_memory_scope_in_front_of_the_runtime_stays_in_front_of_the_tui_and_its_helper() {
+        let dir = std::env::temp_dir().join(format!("pmcp-pty-scope-{}", std::process::id()));
+        let scope = ["systemd-run", "--user", "--scope", "-p", "MemoryMax=64M", "--"];
+        let argv = [&scope[..], &["codex", "-m", "x"]].concat();
+        let (tui, c, h) = prepare("codex-queue", strings(&argv), &[], &dir, &[]).unwrap();
+        let remote = c.remote.clone().unwrap();
+        assert_eq!(c.bin, "codex");
+        assert_eq!(tui[..scope.len()], strings(&scope));
+        assert_eq!(
+            tui[scope.len()..],
+            strings(&["codex", "--remote", &remote, "-m", "x"])
+        );
+        let h = h.unwrap();
+        assert_eq!(h.argv[..scope.len()], strings(&scope));
+        assert_eq!(
+            h.argv[scope.len()..],
+            strings(&["codex", "app-server", "--listen", &remote])
+        );
+        let (plain, c, _) = prepare("screen", strings(&argv), &[], &dir, &[]).unwrap();
+        assert_eq!((plain, c.bin.as_str()), (strings(&argv), "codex"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -57,6 +57,7 @@ describe("a history launch into a Claude Code desk", () => {
     const archive = archiveFor(inside, "one");
     const launch = await historyLaunch("claude", archive);
     expect(launch.cwd).toBe(root);
+    expect(launch).toMatchObject({ deskName: "one" });
     expect(launch.args.slice(0, 4)).toEqual(["-n", "one", "-w", "one"]);
     expect(launch.args.at(-1)).toContain(archive);
   });
@@ -64,6 +65,7 @@ describe("a history launch into a Claude Code desk", () => {
   it("starts claude inside a desk kept anywhere else, and other runtimes inside any desk", async () => {
     const elsewhere = await historyLaunch("claude", archiveFor(outside, "two"));
     expect(elsewhere.cwd).toBe(outside);
+    expect(elsewhere).not.toHaveProperty("deskName");
     expect(elsewhere.args).toHaveLength(1);
     const codex = await historyLaunch("codex", archiveFor(inside, "three"));
     expect(codex.cwd).toBe(inside);

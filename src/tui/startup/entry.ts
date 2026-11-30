@@ -3,7 +3,7 @@ import { runtimeExecutables } from "../../harness/runtimes/registry.js";
 import { runTui } from "../rust.js";
 import { readConfig } from "../../config.js";
 import { startupSettings, type StartupRequest } from "./config.js";
-import { spawnArguments } from "./spawn-presets.js";
+import { dropSpawnArguments, spawnArguments } from "./spawn-presets.js";
 import { readStartup, startupFile } from "./state.js";
 import { requireTerminal } from "./host.js";
 import { serializedStartup } from "./lock.js";
@@ -79,11 +79,17 @@ export async function launchStartup(
   const declared = settled.configFile
     ? readConfig(settled.configFile).raw.tui
     : undefined;
-  const exitCode = await runTui(
-    String(prepared.socket),
-    String(prepared.main),
-    spawnArguments(settled.projectRoot, declared),
-  );
+  const more = spawnArguments(settled.projectRoot, declared);
+  let exitCode: number;
+  try {
+    exitCode = await runTui(
+      String(prepared.socket),
+      String(prepared.main),
+      more,
+    );
+  } finally {
+    dropSpawnArguments(more);
+  }
   return {
     schemaVersion: 1,
     ok: exitCode === 0,

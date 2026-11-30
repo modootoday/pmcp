@@ -1,6 +1,6 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 // What the spawn form of pmcp-tui takes from a [tui.presets.<name>] table. A preset also sets
 // up a workspace start, so a key the form does not use is left alone here.
@@ -79,4 +79,11 @@ export function spawnArguments(projectRoot: string, tui: unknown): string[] {
   const file = join(mkdtempSync(join(tmpdir(), "pmcp-tui-")), "presets.json");
   writeFileSync(file, JSON.stringify(presets), { mode: 0o600 });
   return ["--project-root", projectRoot, "--spawn-presets", file];
+}
+
+/** Removes the presets file those arguments named, once pmcp-tui has exited. */
+export function dropSpawnArguments(args: readonly string[]): void {
+  const at = args.indexOf("--spawn-presets");
+  const file = at < 0 ? undefined : args[at + 1];
+  if (file) rmSync(dirname(file), { recursive: true, force: true });
 }

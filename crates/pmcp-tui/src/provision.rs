@@ -100,6 +100,10 @@ fn runtime_argv(spec: &SpawnSpec, shell: &str) -> Vec<String> {
     if let Some(model) = &spec.model {
         argv.extend(["--model".to_string(), model.clone()]);
     }
+    // The host reads the session through its own terminal, which the alternate screen hides.
+    if spec.runtime == "codex" {
+        argv.push("--no-alt-screen".to_string());
+    }
     if let Some(task) = &spec.init_task {
         argv.push(task.clone());
     }
@@ -279,7 +283,7 @@ mod tests {
         assert_eq!(p.argv[0], "systemd-run");
         assert!(p.argv.contains(&"MemoryMax=4096M".to_string()));
         assert!(p.argv.contains(&"MemorySwapMax=0".to_string()));
-        assert_eq!(p.argv.last().unwrap(), "codex");
+        assert_eq!(p.argv[p.argv.len() - 2..], ["codex", "--no-alt-screen"]);
         assert_eq!(p.profile.as_deref(), Some("codex"));
         assert!(preview(&p).contains("memory cap 4096M"));
     }
@@ -324,7 +328,10 @@ mod tests {
         s.model = Some("fast".into());
         assert!(planned(&s).is_err());
         s.runtime = "codex".into();
-        assert_eq!(planned(&s).unwrap().argv, ["codex", "--model", "fast"]);
+        assert_eq!(
+            planned(&s).unwrap().argv,
+            ["codex", "--model", "fast", "--no-alt-screen"]
+        );
         s.model = Some("--dangerous x".into());
         assert!(planned(&s).is_err());
     }

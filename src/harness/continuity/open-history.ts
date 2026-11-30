@@ -55,6 +55,7 @@ export async function historyLaunch(runtime: HistoryRuntime, archive: string) {
       executable: EXECUTABLES[runtime],
       args: ["-n", entered.alias, "-w", entered.alias, ...args],
       cwd: entered.projectRoot,
+      deskName: entered.alias.slice(0, 48),
     };
   return { executable: EXECUTABLES[runtime], args, cwd: desk.worktree };
 }

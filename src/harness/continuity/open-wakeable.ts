@@ -15,6 +15,30 @@ export interface WakeableOpenOptions {
   readonly name?: string;
   readonly detach?: boolean;
   readonly request?: PtyRequestFn;
+  /** How long a swap waits between asking again for a stopped session to be removed. */
+  readonly removeRetryMs?: number;
+}
+
+const REMOVE_ATTEMPTS = 40;
+
+// The host answers a kill once the signal is sent and refuses to remove a session that has not
+// exited yet, so the removal is asked again until the process is gone.
+async function removeStopped(
+  send: PtyRequestFn,
+  socket: string,
+  id: string,
+  retryMs: number,
+): Promise<Record<string, unknown>> {
+  let reply = await send(socket, { op: "remove", id }, 15_000);
+  for (
+    let attempt = 1;
+    attempt < REMOVE_ATTEMPTS && reply["code"] === "conflict";
+    attempt += 1
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, retryMs));
+    reply = await send(socket, { op: "remove", id }, 15_000);
+  }
+  return reply;
 }
 
 export interface SwapWakeableResult {
@@ -127,7 +151,12 @@ function attachPty(
 
 async function spawnWakeable(
   runtime: WakeableRuntime,
-  launch: { executable: string; args: string[]; cwd: string },
+  launch: {
+    executable: string;
+    args: string[];
+    cwd: string;
+    deskName?: string;
+  },
   socket: string,
   model?: string,
   options: WakeableOpenOptions = {},
@@ -135,7 +164,8 @@ async function spawnWakeable(
   const send = options.request ?? ptyRequest;
   const writableRoots = await resolveWritableRoots(runtime, launch);
   const explicitName = options.name?.trim() || undefined;
-  let assignedName = explicitName ?? defaultSessionName(launch.cwd);
+  let assignedName =
+    explicitName ?? launch.deskName ?? defaultSessionName(launch.cwd);
   const stateDir = stateHome(process.env);
   let reply = await send(
     socket,
@@ -213,10 +243,11 @@ export async function swapWakeableHistory(
     );
   }
   if (killReply["ok"] === true) {
-    const removeReply = await send(
+    const removeReply = await removeStopped(
+      send,
       socket,
-      { op: "remove", id: previousId },
-      15_000,
+      previousId,
+      options.removeRetryMs ?? 250,
     );
     if (removeReply["ok"] !== true && removeReply["code"] !== "not_found") {
       throw new Error(

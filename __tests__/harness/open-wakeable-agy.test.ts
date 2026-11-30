@@ -161,6 +161,85 @@ describe("swapWakeableHistory", () => {
     }
   });
 
+  it("asks again for the removal while the stopped session has not exited", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pmcp-swap-race-"));
+    try {
+      const archive = join(dir, "desk.jsonl");
+      writeFileSync(
+        archive,
+        `${JSON.stringify({ version: 1, worktree: dir })}\n`,
+        "utf8",
+      );
+      chmodSync(archive, 0o600);
+
+      let removals = 0;
+      const ops: unknown[] = [];
+      const result = await swapWakeableHistory(
+        "s1",
+        "claude",
+        archive,
+        "/tmp/pmcp.sock",
+        undefined,
+        {
+          detach: true,
+          name: "desk-alpha",
+          removeRetryMs: 1,
+          request: async (_socket, req) => {
+            ops.push(req["op"]);
+            if (req["op"] === "spawn") return { ok: true, id: "s2" };
+            if (req["op"] !== "remove") return { ok: true };
+            removals += 1;
+            if (removals < 3) return { ok: false, code: "conflict" };
+            return { ok: true };
+          },
+        },
+      );
+
+      expect(ops).toEqual(["kill", "remove", "remove", "remove", "spawn"]);
+      expect(result.id).toBe("s2");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives up and spawns nothing when the stopped session never exits", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pmcp-swap-stuck-"));
+    try {
+      const archive = join(dir, "desk.jsonl");
+      writeFileSync(
+        archive,
+        `${JSON.stringify({ version: 1, worktree: dir })}\n`,
+        "utf8",
+      );
+      chmodSync(archive, 0o600);
+
+      const ops: unknown[] = [];
+      await expect(
+        swapWakeableHistory(
+          "s1",
+          "claude",
+          archive,
+          "/tmp/pmcp.sock",
+          undefined,
+          {
+            detach: true,
+            removeRetryMs: 0,
+            request: async (_socket, req) => {
+              ops.push(req["op"]);
+              if (req["op"] === "remove")
+                return { ok: false, code: "conflict" };
+              return { ok: true };
+            },
+          },
+        ),
+      ).rejects.toThrow("history_swap_remove_failed: conflict");
+      expect(ops).not.toContain("spawn");
+      expect(ops.filter((op) => op === "remove")).toHaveLength(40);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("returns the auto-assigned id when an inferred desk name conflicts", async () => {
     const dir = mkdtempSync(join(tmpdir(), "pmcp-swap-conflict-"));
     try {

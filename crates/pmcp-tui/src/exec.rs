@@ -434,8 +434,10 @@ fn spawn_desk(
         "rows": 40,
         "labels": plan.labels,
     });
+    // A runtime with a profile gets its delivery channel, so a turn can reach it later.
     if let Some(profile) = &plan.profile {
         req["profile"] = json!(profile);
+        req["delivery_setup"] = json!(true);
     }
     let reply = host.call(req);
     if reply["ok"] != true {
