@@ -76,23 +76,50 @@ pub enum Event {
     Mouse(MouseEvent),
     Paste(String),
     Sessions(Vec<SessionInfo>),
-    Output { serial: u64, bytes: Vec<u8> },
-    Closed { serial: u64 },
-    Resize { cols: u16, rows: u16 },
+    Output {
+        serial: u64,
+        bytes: Vec<u8>,
+    },
+    Closed {
+        serial: u64,
+    },
+    Resize {
+        cols: u16,
+        rows: u16,
+    },
     Failed(Failure),
     // Control: the lease is held, the writable attach is up, the lease is given back.
-    Leased { token: String },
-    Writable { serial: u64 },
+    Leased {
+        token: String,
+    },
+    Writable {
+        serial: u64,
+    },
     Released,
     // Acquire, attach or renew went wrong; Released afterwards when nothing is left held.
     ControlFailed(Failure),
     ReleaseFailed(Failure),
-    History { id: String, text: String },
+    History {
+        id: String,
+        text: String,
+    },
     Mailbox(Option<Vec<String>>),
-    QuickAnswerDone { id: String },
-    QuickAnswerStale { id: String },
+    QuickAnswerDone {
+        id: String,
+    },
+    QuickAnswerStale {
+        id: String,
+    },
     OpNotice(String),
-    GitDiff { id: String, lines: Vec<String> },
+    Spawned {
+        id: String,
+        notice: String,
+        show: bool,
+    },
+    GitDiff {
+        id: String,
+        lines: Vec<String>,
+    },
     GitPills(HashMap<String, String>),
     SystemStats(crate::sysmon::SystemSnapshot),
 }
@@ -141,10 +168,9 @@ pub enum Effect {
         id: String,
         text: String,
     },
-    SpawnWorker {
-        name: String,
-        runtime: String,
-        cwd: Option<String>,
+    SpawnDesk {
+        plan: crate::provision::LaunchPlan,
+        show: bool,
     },
     SwapProvider {
         id: String,

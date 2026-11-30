@@ -24,6 +24,7 @@ const USAGE: &str =
                 [--fit-width] [--mouse|--no-mouse] [--theme dark|light|high-contrast|ansi16]
                 [--group-by status|team|runtime] [--ascii-borders] [--reduce-motion]
                 [--kitty-keys] [--notify] [--mailbox-config <pmcp.toml> --actor-file <file>]
+                [--project-root <dir>] [--spawn-presets <file.json>]
 Shows the sessions a pmcp-pty host runs: main framed with Fleet sidebar on the right. --host keeps
 the sessions of one approved [host] (label pmcp.host). Prefers pmcp.role=orchestrator as slot 0 MAIN.
 Ctrl-g c takes control, Ctrl-g r gives it back, Ctrl-g [ copy mode, Ctrl-g D diff, F2 sysmon, Ctrl-g d leaves.";
@@ -50,6 +51,8 @@ struct Args {
     reduce_motion: Option<bool>,
     kitty_keys: bool,
     notify: bool,
+    project_root: Option<PathBuf>,
+    spawn_presets: Vec<pmcp_tui::spawn_wizard::Preset>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -71,6 +74,8 @@ fn parse() -> Result<Args, String> {
     let mut reduce_motion = None;
     let mut kitty_keys = false;
     let mut notify = false;
+    let mut project_root = None;
+    let mut spawn_presets = Vec::new();
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value\n{USAGE}"));
         match flag.as_str() {
@@ -113,6 +118,10 @@ fn parse() -> Result<Args, String> {
             "--reduce-motion" => reduce_motion = Some(true),
             "--kitty-keys" => kitty_keys = true,
             "--notify" => notify = true,
+            "--project-root" => project_root = Some(PathBuf::from(value()?)),
+            "--spawn-presets" => {
+                spawn_presets = pmcp_tui::spawn_wizard::read_presets(&PathBuf::from(value()?))?
+            }
             "--mailbox-config" => config = Some(PathBuf::from(value()?)),
             "--actor-file" => actor = Some(PathBuf::from(value()?)),
             "-h" | "--help" => return Err(USAGE.into()),
@@ -154,6 +163,8 @@ fn parse() -> Result<Args, String> {
         reduce_motion,
         kitty_keys,
         notify,
+        project_root,
+        spawn_presets,
     })
 }
 
@@ -207,7 +218,10 @@ fn spawn_inputs(
                     .filter_map(|s| s.pid.map(|p| (s.id.clone(), s.name.clone(), p)))
                     .collect()
             };
-            if tx_sys.send(Event::SystemStats(sysmon::sample(&agents))).is_err() {
+            if tx_sys
+                .send(Event::SystemStats(sysmon::sample(&agents)))
+                .is_err()
+            {
                 return;
             }
             std::thread::sleep(SYSMON_REFRESH);
@@ -216,7 +230,10 @@ fn spawn_inputs(
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(GIT_REFRESH);
-            let snap = latest_sessions.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let snap = latest_sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
             if snap.is_empty() {
                 continue;
             }
@@ -264,15 +281,34 @@ fn run(args: Args) -> Result<(), String> {
     }
     app.theme = args
         .theme
-        .or_else(|| prefs.theme.as_deref().and_then(|s| ThemeKind::parse(s).ok()))
+        .or_else(|| {
+            prefs
+                .theme
+                .as_deref()
+                .and_then(|s| ThemeKind::parse(s).ok())
+        })
         .unwrap_or(ThemeKind::Dark);
     app.group_by = args
         .group_by
-        .or_else(|| prefs.group_by.as_deref().and_then(|s| GroupBy::parse(s).ok()))
+        .or_else(|| {
+            prefs
+                .group_by
+                .as_deref()
+                .and_then(|s| GroupBy::parse(s).ok())
+        })
         .unwrap_or(GroupBy::Status);
     app.notify_on_dialog = args.notify;
+    let project_root = args
+        .project_root
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+    app.project_root = project_root.clone();
+    app.spawn_presets = args.spawn_presets;
+    app.host_labels = host.labels.clone();
+    app.shell = std::env::var("SHELL").unwrap_or_else(|_| "sh".into());
     app.mailbox_configured = args.mailbox.is_some();
     let mut exec = Exec::new(host.clone(), tx, args.mailbox.map(Arc::new));
+    exec.project_root = project_root;
     let mut carry: Option<Event> = None;
     let result = 'outer: loop {
         // DEC Mode 2026 synchronized output brackets each frame to eliminate terminal tearing.
@@ -334,10 +370,7 @@ fn run(args: Args) -> Result<(), String> {
     if let (Some(token), Some(id)) = (app.held_token(), app.target.clone()) {
         host.call(json!({ "op": "lease", "id": id, "current": token, "release": true }));
     }
-    let saved_main = app
-        .main()
-        .map(|m| m.name.clone())
-        .or(prefs.main_desk);
+    let saved_main = app.main().map(|m| m.name.clone()).or(prefs.main_desk);
     persist::save(&SavedPrefs {
         dock_cols: app.layout.dock_cols,
         split_pct: Some(app.layout.split_pct),

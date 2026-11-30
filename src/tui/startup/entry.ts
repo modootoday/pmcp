@@ -1,7 +1,9 @@
 import { locateExecutable } from "../../harness/adapters/process/executable.js";
 import { runtimeExecutables } from "../../harness/runtimes/registry.js";
 import { runTui } from "../rust.js";
+import { readConfig } from "../../config.js";
 import { startupSettings, type StartupRequest } from "./config.js";
+import { spawnArguments } from "./spawn-presets.js";
 import { readStartup, startupFile } from "./state.js";
 import { requireTerminal } from "./host.js";
 import { serializedStartup } from "./lock.js";
@@ -73,7 +75,15 @@ export async function launchStartup(
   }
   const prepared = await serializedStartup(request);
   if (prepared.ok !== true) return prepared;
-  const exitCode = await runTui(String(prepared.socket), String(prepared.main));
+  const settled = startupSettings(request);
+  const declared = settled.configFile
+    ? readConfig(settled.configFile).raw.tui
+    : undefined;
+  const exitCode = await runTui(
+    String(prepared.socket),
+    String(prepared.main),
+    spawnArguments(settled.projectRoot, declared),
+  );
   return {
     schemaVersion: 1,
     ok: exitCode === 0,

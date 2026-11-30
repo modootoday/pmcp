@@ -142,6 +142,47 @@ Failures stay in the status line and coordination panel until dismissed. PMCP
 never replays uncertain input. An input receipt or mailbox ACK does not
 establish model completion. Provider state remains unknown.
 
+## Spawn a desk
+
+Ctrl-g then n opens the spawn form. Tab, Up and Down move between fields, Left
+and Right change a choice, Enter spawns and Esc cancels. The last line previews
+what Enter will do, or says which field is refused and why.
+
+| Field     | Choices                                                              |
+| --------- | -------------------------------------------------------------------- |
+| Preset    | each `[tui.presets.<name>]` table; shown only when one is declared   |
+| Desk name | lowercase letters, digits, `-`, `_` and `.`, 48 at most              |
+| Isolation | `worktree`, `existing` (a path under the project root), `scratch`    |
+| Runtime   | `agy`, `claude`, `codex`, `gemini`, `shell`                          |
+| Model     | passed as `--model` to `claude`, `codex` and `gemini`; else refused  |
+| Role      | `worker`, `verifier`, `orchestrator`, kept as the `pmcp.role` label  |
+| Group     | kept as the `pmcp.group` label                                       |
+| Memory    | no cap, or 2048, 4096 or 8192 MiB in a systemd user scope, swap off  |
+| Init task | a first prompt for `claude` and `codex`, given as a launch argument  |
+| After     | stay on the shown session, or show the new desk                      |
+
+With `worktree`, Claude Code is started in the project root as
+`claude -n <name> -w <name>` and makes its own worktree, so its conversation
+history stays with the project. Every other runtime is started inside a worktree
+made by `pmcp git worktree create <name>`, which needs `[git.worktrees]`. When
+the worktree cannot be made, nothing is spawned. `scratch` makes a new directory
+under the system temporary directory.
+
+A new desk is attached read-only whichever choice `After` holds; taking control
+stays Ctrl-g then c. The init task is an argument of the launch command: the
+workspace types nothing into a session it spawned.
+
+A preset fills the choices it names and leaves the rest:
+
+```toml
+[tui.presets.reviewer]
+runtime = "claude"
+isolation = "scratch"
+role = "verifier"
+group = "billing"
+desk_memory_mb = 4096
+```
+
 ## History and mailbox
 
 History shows the shown session's own output, bounded to 2000 lines and 64 KiB,

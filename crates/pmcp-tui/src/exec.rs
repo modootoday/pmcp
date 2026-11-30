@@ -2,11 +2,13 @@ use crate::control::busy;
 use crate::events::{Effect, Event, Failure};
 use crate::host::PtyHost;
 use crate::panels::HISTORY_BYTES;
+use crate::provision::{LaunchPlan, Workdir};
 use crate::summary::safe;
+use crate::vcs::{GitAdapter, VcsAdapter};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -30,6 +32,8 @@ pub struct Exec {
     pub host: Arc<PtyHost>,
     pub tx: Sender<Event>,
     pub mailbox: Option<Arc<Mailbox>>,
+    /// Where a desk without a directory of its own starts, and where worktrees are made from.
+    pub project_root: PathBuf,
     streams: Arc<Mutex<StreamTable>>,
 }
 
@@ -54,6 +58,7 @@ impl Exec {
             host,
             tx,
             mailbox,
+            project_root: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             streams: Arc::new(Mutex::new(StreamTable::default())),
         }
     }
@@ -160,6 +165,7 @@ impl Exec {
         let host = self.host.clone();
         let tx = self.tx.clone();
         let mailbox = self.mailbox.clone();
+        let project_root = self.project_root.clone();
         std::thread::spawn(move || {
             let event = match effect {
                 Effect::Acquire { id } => acquire(&host, &id),
@@ -194,8 +200,11 @@ impl Exec {
                 },
                 Effect::AckMail { id } => ack_mail(&mailbox, &id),
                 Effect::ReplyMail { id, text } => reply_mail(&mailbox, &id, &text),
-                Effect::SpawnWorker { name, runtime, cwd } => {
-                    spawn_worker(&host, &name, &runtime, cwd.as_deref())
+                Effect::SpawnDesk { plan, show } => {
+                    let vcs = GitAdapter {
+                        pmcp: pmcp_bin(&mailbox),
+                    };
+                    spawn_desk(&host, &vcs, &project_root, &plan, show)
                 }
                 Effect::SwapProvider {
                     id,
@@ -203,7 +212,14 @@ impl Exec {
                     target_runtime,
                     archive,
                     model,
-                } => swap_provider(&host, &id, &name, &target_runtime, &archive, model.as_deref()),
+                } => swap_provider(
+                    &host,
+                    &id,
+                    &name,
+                    &target_runtime,
+                    &archive,
+                    model.as_deref(),
+                ),
                 Effect::Lifecycle { id, op } => lifecycle_op(&host, &id, &op),
                 Effect::ReadGitDiff { id, cwd } => read_git_diff(id, &cwd),
                 Effect::QuickAnswer {
@@ -370,9 +386,7 @@ fn reply_mail(mailbox: &Option<Arc<Mailbox>>, id: &str, text: &str) -> Event {
         .stdin(std::process::Stdio::null())
         .output();
     match out {
-        Ok(o) if o.status.success() => {
-            Event::OpNotice(format!("Replied (--wake) to {}", safe(id)))
-        }
+        Ok(o) if o.status.success() => Event::OpNotice(format!("Replied (--wake) to {}", safe(id))),
         Ok(o) => Event::Failed(Failure::new(
             "mailbox",
             "reply_failed",
@@ -382,25 +396,60 @@ fn reply_mail(mailbox: &Option<Arc<Mailbox>>, id: &str, text: &str) -> Event {
     }
 }
 
-fn spawn_worker(host: &PtyHost, name: &str, runtime: &str, cwd: Option<&str>) -> Event {
-    let profile = if runtime == "antigravity" { "agy" } else { runtime };
+fn scratch_dir(name: &str) -> Result<PathBuf, String> {
+    let tail = token();
+    let dir = std::env::temp_dir().join(format!("pmcp-desk-{name}-{}", &tail[tail.len() - 8..]));
+    std::fs::create_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(dir)
+}
+
+// The directory comes first and the launch second, so a failed worktree never leaves a session.
+fn desk_dir(vcs: &dyn VcsAdapter, root: &Path, plan: &LaunchPlan) -> Result<PathBuf, String> {
+    match &plan.workdir {
+        Workdir::ProviderWorktree => Ok(root.to_path_buf()),
+        Workdir::AdapterWorktree => vcs.create_worktree(root, &plan.name),
+        Workdir::Existing(dir) if dir.is_dir() => Ok(dir.clone()),
+        Workdir::Existing(dir) => Err(format!("{} is not a directory", dir.display())),
+        Workdir::Scratch => scratch_dir(&plan.name),
+    }
+}
+
+fn spawn_desk(
+    host: &PtyHost,
+    vcs: &dyn VcsAdapter,
+    root: &Path,
+    plan: &LaunchPlan,
+    show: bool,
+) -> Event {
+    let dir = match desk_dir(vcs, root, plan) {
+        Ok(dir) => dir,
+        Err(why) => return Event::Failed(Failure::new("spawn", "workdir_failed", safe(&why))),
+    };
     let mut req = json!({
         "op": "spawn",
-        "name": name,
-        "argv": [profile],
-        "profile": profile,
+        "name": plan.name,
+        "argv": plan.argv,
+        "cwd": dir.to_string_lossy(),
         "cols": 120,
         "rows": 40,
-        "labels": host.labels,
+        "labels": plan.labels,
     });
-    if let Some(dir) = cwd {
-        req["cwd"] = json!(dir);
+    if let Some(profile) = &plan.profile {
+        req["profile"] = json!(profile);
     }
     let reply = host.call(req);
-    if reply["ok"] == true {
-        Event::OpNotice(format!("Spawned {} ({})", safe(name), safe(runtime)))
-    } else {
-        Event::Failed(failure("spawn", &reply))
+    if reply["ok"] != true {
+        return Event::Failed(failure("spawn", &reply));
+    }
+    Event::Spawned {
+        id: reply["id"].as_str().unwrap_or_default().to_string(),
+        notice: format!(
+            "Spawned {} ({}) in {}, read-only",
+            safe(&plan.name),
+            safe(&plan.runtime),
+            safe(&dir.to_string_lossy())
+        ),
+        show,
     }
 }
 

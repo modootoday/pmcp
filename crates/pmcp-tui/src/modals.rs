@@ -43,9 +43,7 @@ impl PaletteModal {
                 safe(&s.name),
                 safe(&s.runtime)
             );
-            if q.is_empty()
-                || label.to_lowercase().contains(&q)
-                || s.id.to_lowercase().contains(&q)
+            if q.is_empty() || label.to_lowercase().contains(&q) || s.id.to_lowercase().contains(&q)
             {
                 out.push(PaletteEntry::Session {
                     id: s.id.clone(),
@@ -54,23 +52,50 @@ impl PaletteModal {
             }
         }
         let commands = [
-            (Action::ApprovalQueue, "action: Approval Queue (Alt+a / Ctrl-g a)"),
+            (
+                Action::ApprovalQueue,
+                "action: Approval Queue (Alt+a / Ctrl-g a)",
+            ),
             (Action::CopyMode, "action: Copy Mode & Search (Ctrl-g [)"),
-            (Action::SplitVertical, "action: Dual-Pane Vertical (Ctrl-g v)"),
-            (Action::SplitHorizontal, "action: Dual-Pane Horizontal (Ctrl-g -)"),
+            (
+                Action::SplitVertical,
+                "action: Dual-Pane Vertical (Ctrl-g v)",
+            ),
+            (
+                Action::SplitHorizontal,
+                "action: Dual-Pane Horizontal (Ctrl-g -)",
+            ),
             (Action::ToggleZoom, "action: Zoom Focused Pane (Ctrl-g z)"),
             (Action::ToggleWall, "action: 2x2 Fleet Wall (Ctrl-g f)"),
-            (Action::SpawnModal, "action: Spawn New Worker (Ctrl-g n)"),
+            (Action::SpawnModal, "action: Spawn Desk (Ctrl-g n)"),
             (Action::SwapModal, "action: Swap Provider (Ctrl-g s)"),
-            (Action::LifecycleMenu, "action: Worker Lifecycle Menu (Ctrl-g x)"),
+            (
+                Action::LifecycleMenu,
+                "action: Worker Lifecycle Menu (Ctrl-g x)",
+            ),
             (Action::GitDiff, "action: Inline Git Diff Review (Ctrl-g D)"),
-            (Action::SystemMonitor, "action: System & Fleet Monitor (F2 / Ctrl-g i)"),
-            (Action::ToggleIdleBucket, "action: Toggle IDLE Dock Bucket (Ctrl-g I)"),
-            (Action::CycleGroupBy, "action: Cycle Dock Grouping status/team/runtime (Ctrl-g G)"),
+            (
+                Action::SystemMonitor,
+                "action: System & Fleet Monitor (F2 / Ctrl-g i)",
+            ),
+            (
+                Action::ToggleIdleBucket,
+                "action: Toggle IDLE Dock Bucket (Ctrl-g I)",
+            ),
+            (
+                Action::CycleGroupBy,
+                "action: Cycle Dock Grouping status/team/runtime (Ctrl-g G)",
+            ),
             (Action::CycleTheme, "action: Cycle Theme (Ctrl-g T)"),
             (Action::Mailbox, "action: Interactive Mailbox (Ctrl-g b)"),
-            (Action::FitWidth, "action: Fit Session Width to Pane (Ctrl-g R)"),
-            (Action::ToggleMouse, "action: Toggle Mouse Capture (Ctrl-g t)"),
+            (
+                Action::FitWidth,
+                "action: Fit Session Width to Pane (Ctrl-g R)",
+            ),
+            (
+                Action::ToggleMouse,
+                "action: Toggle Mouse Capture (Ctrl-g t)",
+            ),
             (Action::Detach, "action: Detach TUI (Ctrl-g d)"),
         ];
         for (action, label) in commands {
@@ -334,139 +359,6 @@ impl SwapModal {
     }
 }
 
-pub const SPAWN_RUNTIMES: &[(&str, &str)] = &[
-    ("agy", "agy"),
-    ("claude", "claude"),
-    ("codex", "codex"),
-    ("gemini", "gemini"),
-];
-
-#[derive(Debug, PartialEq, Eq)]
-pub enum SpawnOutcome {
-    Stay,
-    Close,
-    Submit {
-        name: String,
-        runtime: String,
-        cwd: Option<String>,
-    },
-}
-
-pub struct SpawnModal {
-    pub name: String,
-    pub runtime_idx: usize,
-    pub cwd: String,
-    pub field: usize,
-}
-
-impl Default for SpawnModal {
-    fn default() -> Self {
-        Self::open()
-    }
-}
-
-impl SpawnModal {
-    pub fn open() -> SpawnModal {
-        SpawnModal {
-            name: String::new(),
-            runtime_idx: 0,
-            cwd: String::new(),
-            field: 0,
-        }
-    }
-
-    pub fn handle_key(&mut self, k: KeyEvent) -> SpawnOutcome {
-        match k.code {
-            KeyCode::Esc => SpawnOutcome::Close,
-            KeyCode::Tab => {
-                self.field = (self.field + 1) % 3;
-                SpawnOutcome::Stay
-            }
-            KeyCode::Enter => {
-                let name = self.name.trim().to_string();
-                if name.is_empty() {
-                    return SpawnOutcome::Stay;
-                }
-                let runtime = SPAWN_RUNTIMES[self.runtime_idx].0.to_string();
-                let cwd = (!self.cwd.trim().is_empty()).then(|| self.cwd.trim().to_string());
-                SpawnOutcome::Submit { name, runtime, cwd }
-            }
-            _ => match self.field {
-                0 => {
-                    match k.code {
-                        KeyCode::Backspace => {
-                            self.name.pop();
-                        }
-                        KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                            self.name.push(c);
-                        }
-                        _ => {}
-                    }
-                    SpawnOutcome::Stay
-                }
-                1 => {
-                    match k.code {
-                        KeyCode::Left | KeyCode::Up => {
-                            self.runtime_idx = self.runtime_idx.saturating_sub(1);
-                        }
-                        KeyCode::Right | KeyCode::Down => {
-                            self.runtime_idx = (self.runtime_idx + 1).min(SPAWN_RUNTIMES.len() - 1);
-                        }
-                        _ => {}
-                    }
-                    SpawnOutcome::Stay
-                }
-                _ => {
-                    match k.code {
-                        KeyCode::Backspace => {
-                            self.cwd.pop();
-                        }
-                        KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
-                            self.cwd.push(c);
-                        }
-                        _ => {}
-                    }
-                    SpawnOutcome::Stay
-                }
-            },
-        }
-    }
-
-    pub fn render_lines(&self) -> Vec<Line<'static>> {
-        let cur = |idx: usize| if self.field == idx { ">" } else { " " };
-        let runtime = SPAWN_RUNTIMES[self.runtime_idx].0;
-        vec![
-            Line::from(Span::styled(
-                "SPAWN NEW WORKER (Tab next field | Enter spawn | Esc cancel)",
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Green)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            Line::from(format!(
-                "{} Name   : {}{}",
-                cur(0),
-                self.name,
-                if self.field == 0 { "_" } else { "" }
-            )),
-            Line::from(format!(
-                "{} Runtime: < {runtime} >  (Left/Right to change)",
-                cur(1)
-            )),
-            Line::from(format!(
-                "{} CWD    : {}{}",
-                cur(2),
-                if self.cwd.is_empty() && self.field != 2 {
-                    "(current directory)"
-                } else {
-                    self.cwd.as_str()
-                },
-                if self.field == 2 { "_" } else { "" }
-            )),
-        ]
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LifecycleOp {
     DetachAll,
@@ -490,10 +382,19 @@ pub struct LifecycleModal {
 }
 
 const LIFECYCLE_ITEMS: &[(LifecycleOp, &str)] = &[
-    (LifecycleOp::DetachAll, "1. Detach all attachers on this session"),
-    (LifecycleOp::StopSigterm, "2. Graceful stop session (SIGTERM)"),
+    (
+        LifecycleOp::DetachAll,
+        "1. Detach all attachers on this session",
+    ),
+    (
+        LifecycleOp::StopSigterm,
+        "2. Graceful stop session (SIGTERM)",
+    ),
     (LifecycleOp::RemoveExited, "3. Remove exited session record"),
-    (LifecycleOp::FitWidth, "4. Fit session width to current pane"),
+    (
+        LifecycleOp::FitWidth,
+        "4. Fit session width to current pane",
+    ),
 ];
 
 impl LifecycleModal {
@@ -527,18 +428,16 @@ impl LifecycleModal {
 
     pub fn render_lines(&self) -> Vec<Line<'static>> {
         let state = if self.alive { "alive" } else { "exited" };
-        let mut lines = vec![
-            Line::from(Span::styled(
-                format!(
-                    "LIFECYCLE MENU: {} ({state}) [Up/Down select | Enter confirm | Esc cancel]",
-                    safe(&self.name)
-                ),
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
-            )),
-        ];
+        let mut lines = vec![Line::from(Span::styled(
+            format!(
+                "LIFECYCLE MENU: {} ({state}) [Up/Down select | Enter confirm | Esc cancel]",
+                safe(&self.name)
+            ),
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ))];
         for (i, (_, label)) in LIFECYCLE_ITEMS.iter().enumerate() {
             let mark = if i == self.selected { "> " } else { "  " };
             let style = if i == self.selected {
@@ -607,21 +506,6 @@ mod tests {
                 target_runtime: "claude".into(),
                 archive: "/tmp/a".into(),
                 model: None,
-            }
-        );
-
-        let mut sp = SpawnModal::open();
-        for ch in ['w', '9'] {
-            sp.handle_key(key(KeyCode::Char(ch)));
-        }
-        sp.handle_key(key(KeyCode::Tab));
-        sp.handle_key(key(KeyCode::Right));
-        assert_eq!(
-            sp.handle_key(key(KeyCode::Enter)),
-            SpawnOutcome::Submit {
-                name: "w9".into(),
-                runtime: "claude".into(),
-                cwd: None,
             }
         );
 

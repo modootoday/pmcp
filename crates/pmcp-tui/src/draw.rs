@@ -39,11 +39,7 @@ fn fill_row(frame: &mut Frame, area: Rect, line: Line<'static>, bg: Style) {
     frame.render_widget(Paragraph::new(line).style(bg), area);
 }
 
-fn pane_border_style(
-    app: &App,
-    info: Option<&SessionInfo>,
-    is_focused: bool,
-) -> (bool, Style) {
+fn pane_border_style(app: &App, info: Option<&SessionInfo>, is_focused: bool) -> (bool, Style) {
     let pal = palette_with(app.theme, app.no_color);
     if is_focused && app.panel == Panel::CopyMode {
         (false, pal.copy_border)
@@ -341,7 +337,10 @@ fn draw_framed_pane(
     frame.render_widget(block, outer);
 
     let inner = pane_inner(outer);
-    if is_focused && app.panel == Panel::CopyMode && let Some(cm) = &app.copy_mode {
+    if is_focused
+        && app.panel == Panel::CopyMode
+        && let Some(cm) = &app.copy_mode
+    {
         let name = info.map(|s| s.name.as_str()).unwrap_or("session");
         let styled = cm.render_lines(name, inner.height as usize);
         frame.render_widget(Paragraph::new(styled), inner);
@@ -429,7 +428,7 @@ fn draw_panel_overlay(
         Panel::Help => (" KEYMAP & ACCESSIBILITY HELP ", pal.busy),
         Panel::Palette => (" COMMAND PALETTE ", pal.busy),
         Panel::SwapModal => (" SWAP PROVIDER ", pal.dialog_border),
-        Panel::SpawnModal => (" SPAWN WORKER ", pal.control_border),
+        Panel::SpawnModal => (" SPAWN DESK ", pal.control_border),
         Panel::LifecycleMenu => (" WORKER LIFECYCLE ", pal.dialog_border),
         Panel::GitDiff => (" INLINE GIT DIFF ", pal.busy),
         Panel::History => (" OWNED HISTORY ", pal.busy),
@@ -443,10 +442,7 @@ fn draw_panel_overlay(
         .border_style(accent)
         .style(pal.modal_bg)
         .title(Span::styled(title, pal.header))
-        .title_bottom(Line::from(Span::styled(
-            " [Esc / q: Close] ",
-            pal.muted,
-        )));
+        .title_bottom(Line::from(Span::styled(" [Esc / q: Close] ", pal.muted)));
     frame.render_widget(blk, modal);
     let inner = pane_inner(modal);
 

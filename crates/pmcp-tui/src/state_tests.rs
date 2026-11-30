@@ -155,15 +155,17 @@ fn split_compact_and_tiny_terminals_render() {
     });
     let split = screen(&app, 160, 48);
     assert!(split.contains("› \u{C548}\u{B155} main"), "{split}");
-    assert!(split.contains("FLEET (2)") && split.contains("n-w1"), "{split}");
-    assert!(split.contains("MAIN: n-m") && split.contains("OBSERVE"), "{split}");
+    assert!(
+        split.contains("FLEET (2)") && split.contains("n-w1"),
+        "{split}"
+    );
+    assert!(
+        split.contains("MAIN: n-m") && split.contains("OBSERVE"),
+        "{split}"
+    );
     assert!(split.starts_with(" pmcp cockpit"), "{split}");
     assert!(
-        split
-            .lines()
-            .last()
-            .unwrap()
-            .contains("Browse(0..1)"),
+        split.lines().last().unwrap().contains("Browse(0..1)"),
         "{split}"
     );
 
@@ -389,7 +391,10 @@ fn palette_spawn_swap_lifecycle_and_interactive_mailbox_flow() {
             KeyModifiers::NONE,
         )));
     }
-    app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
     assert_eq!(app.panel, Panel::Native);
     assert_eq!(app.target.as_deref(), Some("w1"));
 
@@ -401,13 +406,25 @@ fn palette_spawn_swap_lifecycle_and_interactive_mailbox_flow() {
             KeyModifiers::NONE,
         )));
     }
-    let spawn_eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    let spawn_eff = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
     assert_eq!(
         spawn_eff,
-        vec![Effect::SpawnWorker {
-            name: "w2".into(),
-            runtime: "agy".into(),
-            cwd: None,
+        vec![Effect::SpawnDesk {
+            plan: crate::provision::LaunchPlan {
+                name: "w2".into(),
+                runtime: "agy".into(),
+                workdir: crate::provision::Workdir::AdapterWorktree,
+                argv: vec!["agy".into()],
+                profile: Some("agy".into()),
+                labels: std::collections::BTreeMap::from([(
+                    "pmcp.role".to_string(),
+                    "worker".to_string()
+                )]),
+            },
+            show: false,
         }]
     );
 
@@ -431,7 +448,10 @@ fn palette_spawn_swap_lifecycle_and_interactive_mailbox_flow() {
             KeyModifiers::NONE,
         )));
     }
-    let reply_eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    let reply_eff = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
     assert_eq!(
         reply_eff,
         vec![Effect::ReplyMail {
@@ -536,12 +556,21 @@ fn m7_m8_m9_cockpit_stall_collapse_cycles_diff_and_sysmon() {
             && sys_scr.contains("AGENTS BY RESOURCE"),
         "{sys_scr}"
     );
-    app.update(Event::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)));
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('s'),
+        KeyModifiers::NONE,
+    )));
     assert_eq!(app.sysmon_sort, crate::sysmon::SysmonSort::Cpu);
-    let eff = app.update(Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+    let eff = app.update(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
     assert_eq!(app.panel, Panel::Native);
     assert_eq!(app.target.as_deref(), Some("w1"));
-    assert!(eff.iter().any(|e| matches!(e, Effect::Attach { id, .. } if id == "w1")));
+    assert!(
+        eff.iter()
+            .any(|e| matches!(e, Effect::Attach { id, .. } if id == "w1"))
+    );
 
     keys(&mut app, "^i");
     assert_eq!(app.panel, Panel::SystemMonitor);
@@ -563,10 +592,16 @@ fn m10_prefix_armed_mouse_parity_border_clean_copy_and_accessibility() {
     });
 
     // 1. Ctrl-g arms prefix guide in bottom bar.
-    app.update(Event::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)));
+    app.update(Event::Key(KeyEvent::new(
+        KeyCode::Char('g'),
+        KeyModifiers::CONTROL,
+    )));
     assert!(app.keys.is_armed());
     let armed = screen(&app, 160, 48);
-    assert!(armed.contains("[ PREFIX: Ctrl-g ]") && armed.contains("[c] Control"), "{armed}");
+    assert!(
+        armed.contains("[ PREFIX: Ctrl-g ]") && armed.contains("[c] Control"),
+        "{armed}"
+    );
     app.update(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
     assert!(!app.keys.is_armed());
 
@@ -603,9 +638,13 @@ fn m10_prefix_armed_mouse_parity_border_clean_copy_and_accessibility() {
     let fleet_inner = crate::layout::pane_inner(fleet_rect);
     let mut w1_y = None;
     for row in 0..fleet_inner.height as usize {
-        if let Some(crate::summary::FleetHit::Session(id)) =
-            crate::summary::fleet_hit_at(&app, 0, fleet_inner.height as usize, fleet_inner.width as usize, row)
-            && id == "w1"
+        if let Some(crate::summary::FleetHit::Session(id)) = crate::summary::fleet_hit_at(
+            &app,
+            0,
+            fleet_inner.height as usize,
+            fleet_inner.width as usize,
+            row,
+        ) && id == "w1"
         {
             w1_y = Some(fleet_inner.y + row as u16);
             break;
@@ -618,7 +657,9 @@ fn m10_prefix_armed_mouse_parity_border_clean_copy_and_accessibility() {
 
     let dbl = app.update(click(click_y, fleet_inner.x + 2));
     assert!(dbl.contains(&Effect::Acquire { id: "w1".into() }));
-    app.update(Event::ControlFailed(crate::events::Failure::new("test", "reset", "ok")));
+    app.update(Event::ControlFailed(crate::events::Failure::new(
+        "test", "reset", "ok",
+    )));
     app.update(Event::Key(KeyEvent::new(KeyCode::Home, KeyModifiers::ALT)));
     assert_eq!(app.target.as_deref(), Some("m"));
 
@@ -691,13 +732,8 @@ fn m10_floating_modal_clears_adjacent_wide_cjk_cells_and_polishes_chrome() {
     keys(&mut app, "^p");
     assert_eq!(app.panel, Panel::Palette);
 
-    let modal = crate::layout::centered_rect(
-        72,
-        62,
-        54,
-        14,
-        ratatui::layout::Rect::new(0, 1, 160, 46),
-    );
+    let modal =
+        crate::layout::centered_rect(72, 62, 54, 14, ratatui::layout::Rect::new(0, 1, 160, 46));
     let mut t = Terminal::new(TestBackend::new(160, 48)).unwrap();
     t.draw(|f| draw(f, &app)).unwrap();
     let buf = t.backend().buffer();

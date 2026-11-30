@@ -18,10 +18,13 @@ pub mod mailbox_panel;
 pub mod modals;
 mod panels;
 pub mod persist;
+pub mod provision;
 pub mod screen;
+pub mod spawn_wizard;
 pub mod state;
 #[cfg(test)]
 mod state_tests;
 pub mod summary;
 pub mod sysmon;
 pub mod theme;
+pub mod vcs;

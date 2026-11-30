@@ -2,7 +2,8 @@ use crate::approval::pending_dialogs;
 use crate::events::{Effect, Failure, Panel, Phase};
 use crate::keys::{Action, ResizeDir};
 use crate::layout::{LayoutKind, MAX_DOCK_COLS, MAX_SPLIT_PCT, MIN_DOCK_COLS, MIN_SPLIT_PCT};
-use crate::modals::{LifecycleModal, PaletteModal, SpawnModal, SwapModal};
+use crate::modals::{LifecycleModal, PaletteModal, SwapModal};
+use crate::spawn_wizard::SpawnWizard;
 use crate::state::App;
 
 // Leaving the controlled session (another target, a panel, detach) gives control back first, as
@@ -44,7 +45,12 @@ impl App {
                 Vec::new()
             }
             Action::WorkerMenu | Action::SpawnModal => {
-                self.spawn_modal = Some(SpawnModal::open());
+                self.spawn_modal = Some(SpawnWizard::open(
+                    self.spawn_presets.clone(),
+                    self.project_root.clone(),
+                    self.shell.clone(),
+                    self.host_labels.clone(),
+                ));
                 self.panel = Panel::SpawnModal;
                 Vec::new()
             }

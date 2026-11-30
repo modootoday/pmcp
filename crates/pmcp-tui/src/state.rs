@@ -7,16 +7,16 @@ use crate::layout::{
     pane_inner, plan_with,
 };
 use crate::modals::{
-    LifecycleModal, LifecycleOp, LifecycleOutcome, PaletteModal, PaletteOutcome, SpawnModal,
-    SpawnOutcome, SwapModal, SwapOutcome,
+    LifecycleModal, LifecycleOp, LifecycleOutcome, PaletteModal, PaletteOutcome, SwapModal,
+    SwapOutcome,
 };
 use crate::screen;
-use crate::summary::{
-    FleetHit, bottom_bar_line, compact_tab_strip, fleet_hit_at, top_bar_line,
-};
+use crate::spawn_wizard::{Preset, SpawnWizard, WizardOutcome};
+use crate::summary::{FleetHit, bottom_bar_line, compact_tab_strip, fleet_hit_at, top_bar_line};
 use crate::sysmon::{SparklineHistory, SysmonSort, SystemSnapshot, sorted_agents};
 use crate::theme::{GroupBy, ThemeKind};
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 const DOUBLE_CLICK_WINDOW: Duration = Duration::from_millis(450);
@@ -69,7 +69,13 @@ pub struct App {
     pub copy_mode: Option<CopyMode>,
     pub palette: Option<PaletteModal>,
     pub swap_modal: Option<SwapModal>,
-    pub spawn_modal: Option<SpawnModal>,
+    pub spawn_modal: Option<SpawnWizard>,
+    pub spawn_presets: Vec<Preset>,
+    pub project_root: PathBuf,
+    pub shell: String,
+    pub host_labels: BTreeMap<String, String>,
+    // A desk spawned with show: retargeted read-only once the session list carries it.
+    pub(crate) show_when_listed: Option<String>,
     pub lifecycle_modal: Option<LifecycleModal>,
     pub notice: Option<String>,
     pub(crate) notice_at: Option<Instant>,
@@ -136,6 +142,11 @@ impl App {
             palette: None,
             swap_modal: None,
             spawn_modal: None,
+            spawn_presets: Vec::new(),
+            project_root: PathBuf::from("."),
+            shell: "sh".into(),
+            host_labels: BTreeMap::new(),
+            show_when_listed: None,
             lifecycle_modal: None,
             notice: None,
             notice_at: None,
@@ -255,7 +266,11 @@ impl App {
     }
 
     pub(crate) fn record_pre_resize(&mut self, id: &str) {
-        if self.pre_resize.as_ref().is_some_and(|(sid, _, _)| sid == id) {
+        if self
+            .pre_resize
+            .as_ref()
+            .is_some_and(|(sid, _, _)| sid == id)
+        {
             return;
         }
         if let Some(info) = self.sessions.iter().find(|s| s.id == id) {
@@ -317,9 +332,7 @@ impl App {
                     self.lifecycle_modal_key(k)
                 }
                 Outcome::Forward(k) if self.panel == Panel::GitDiff => self.git_diff_key(k),
-                Outcome::Forward(k) if self.panel == Panel::SystemMonitor => {
-                    self.sysmon_key(k)
-                }
+                Outcome::Forward(k) if self.panel == Panel::SystemMonitor => self.sysmon_key(k),
                 Outcome::Forward(k) if matches!(self.panel, Panel::History | Panel::Mailbox) => {
                     self.panel_key(k)
                 }
@@ -343,9 +356,7 @@ impl App {
                             Vec::new()
                         }
                         crossterm::event::KeyCode::Char('q') => vec![Effect::Quit],
-                        crossterm::event::KeyCode::Char('?') => {
-                            self.act(crate::keys::Action::Help)
-                        }
+                        crossterm::event::KeyCode::Char('?') => self.act(crate::keys::Action::Help),
                         crossterm::event::KeyCode::Char(' ') => {
                             self.act(crate::keys::Action::ToggleIdleBucket)
                         }
@@ -356,6 +367,12 @@ impl App {
                 Outcome::Nothing => Vec::new(),
             },
             Event::Mouse(m) => self.on_mouse(m),
+            Event::Paste(text) if self.panel == Panel::SpawnModal => {
+                if let Some(form) = self.spawn_modal.as_mut() {
+                    form.paste(&text);
+                }
+                Vec::new()
+            }
             Event::Paste(text) => match (&self.attached, &self.parser) {
                 (Some(a), Some(p))
                     if a.writable
@@ -371,7 +388,11 @@ impl App {
                 }
                 _ => Vec::new(),
             },
-            Event::Sessions(list) => self.on_sessions(list),
+            Event::Sessions(list) => {
+                let mut effects = self.on_sessions(list);
+                effects.extend(self.show_spawned());
+                effects
+            }
             Event::Output { serial, bytes } => {
                 if self.attached.as_ref().is_some_and(|a| a.serial == serial)
                     && let Some(p) = self.parser.as_mut()
@@ -413,6 +434,15 @@ impl App {
                 self.failure = None;
                 self.push_ticker(msg.clone());
                 self.set_notice(msg);
+                Vec::new()
+            }
+            Event::Spawned { id, notice, show } => {
+                self.failure = None;
+                self.push_ticker(notice.clone());
+                self.set_notice(notice);
+                if show {
+                    self.show_when_listed = Some(id);
+                }
                 Vec::new()
             }
             Event::GitDiff { id, lines } => {
@@ -842,18 +872,34 @@ impl App {
             return Vec::new();
         };
         match sp.handle_key(k) {
-            SpawnOutcome::Stay => Vec::new(),
-            SpawnOutcome::Close => {
+            WizardOutcome::Stay => Vec::new(),
+            WizardOutcome::Close => {
                 self.spawn_modal = None;
                 self.panel = Panel::Native;
                 Vec::new()
             }
-            SpawnOutcome::Submit { name, runtime, cwd } => {
+            WizardOutcome::Submit { plan, show } => {
                 self.spawn_modal = None;
                 self.panel = Panel::Native;
-                vec![Effect::SpawnWorker { name, runtime, cwd }]
+                vec![Effect::SpawnDesk { plan, show }]
             }
         }
+    }
+
+    // Shown read-only, and only while nothing is controlled: a spawn never takes the keyboard.
+    fn show_spawned(&mut self) -> Vec<Effect> {
+        let listed = self
+            .show_when_listed
+            .as_ref()
+            .is_some_and(|id| self.sessions.iter().any(|s| &s.id == id));
+        if !listed {
+            return Vec::new();
+        }
+        let id = self.show_when_listed.take();
+        if self.phase != Phase::ReadOnly || self.panel != Panel::Native {
+            return Vec::new();
+        }
+        self.retarget(id)
     }
 
     fn lifecycle_modal_key(&mut self, k: crossterm::event::KeyEvent) -> Vec<Effect> {
@@ -953,8 +999,7 @@ impl App {
                 // 2. Bottom contextual hint pills.
                 if y == p.bottom_bar.y {
                     let (_, hits) = bottom_bar_line(self);
-                    if let Some((_, _, act)) =
-                        hits.into_iter().find(|(s, e, _)| x >= *s && x < *e)
+                    if let Some((_, _, act)) = hits.into_iter().find(|(s, e, _)| x >= *s && x < *e)
                     {
                         return self.act(act);
                     }
@@ -965,9 +1010,7 @@ impl App {
                     && y == strip.y
                 {
                     let (_, tabs) = compact_tab_strip(self);
-                    if let Some((_, _, id)) =
-                        tabs.into_iter().find(|(s, e, _)| x >= *s && x < *e)
-                    {
+                    if let Some((_, _, id)) = tabs.into_iter().find(|(s, e, _)| x >= *s && x < *e) {
                         return self.click_fleet_session(id);
                     }
                     return Vec::new();
@@ -1082,8 +1125,7 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left) => {
                 if self.dragging_dock_border {
                     let target_w = self.cols.saturating_sub(m.column);
-                    self.layout.dock_cols =
-                        Some(target_w.clamp(MIN_DOCK_COLS, MAX_DOCK_COLS));
+                    self.layout.dock_cols = Some(target_w.clamp(MIN_DOCK_COLS, MAX_DOCK_COLS));
                     return self.resized();
                 }
                 let Ok(p) = plan_with(self.cols, self.rows, self.layout) else {
@@ -1147,10 +1189,9 @@ impl App {
 
     pub(crate) fn click_fleet_session(&mut self, id: String) -> Vec<Effect> {
         let now = Instant::now();
-        let double = self
-            .last_fleet_click
-            .as_ref()
-            .is_some_and(|(prev, ts)| prev == &id && now.duration_since(*ts) <= DOUBLE_CLICK_WINDOW);
+        let double = self.last_fleet_click.as_ref().is_some_and(|(prev, ts)| {
+            prev == &id && now.duration_since(*ts) <= DOUBLE_CLICK_WINDOW
+        });
         self.last_fleet_click = Some((id.clone(), now));
         self.panel = Panel::Native;
         if double {
