@@ -94,6 +94,7 @@ export interface SessionStore {
 export interface MessageFrom {
   readonly session?: string;
   readonly alias?: string;
+  readonly desk?: string;
 }
 
 // One file per message, never rewritten; acks and deliveries are separate markers.
@@ -112,6 +113,11 @@ export interface Message {
   readonly broadcastId?: string;
 }
 
+export interface ArchivedMessage extends Message {
+  readonly archivedAt: string;
+  readonly ackedBy?: readonly string[];
+}
+
 export interface Recipient {
   // The inbox key: a session id, or @<alias> for someone outside a session.
   readonly key: string;
@@ -128,6 +134,8 @@ export interface MailboxSettings {
   readonly ttlMinutes: number;
   readonly maxDelivered: number;
   readonly audit: boolean;
+  // Days to retain expired messages in archive/YYYY-MM.jsonl (0 disables; default 30).
+  readonly archiveDays?: number;
   // Wake idle recipients on send where their runtime allows it (Claude inbox, opencode server).
   readonly wake?: boolean;
 }
@@ -147,13 +155,23 @@ export interface Mailbox {
   readonly settings: MailboxSettings;
   send(input: SendInput): Message;
   get(id: string): Message | null;
+  // Look up a message by id across live messages and archived history.
+  find(id: string): Message | ArchivedMessage | null;
   // Unexpired messages, oldest first.
   list(now?: number): Message[];
+  // Live, expired-unswept, and archived messages merged by id, oldest first.
+  stored(): (Message | ArchivedMessage)[];
   // Unexpired, unacked messages addressed to the recipient and not sent by it.
   inbox(recipient: Recipient, now?: number): Message[];
   delivered(key: string, id: string): boolean;
   markDelivered(key: string, ids: readonly string[]): void;
   acked(key: string, id: string): boolean;
+  // Checks session key, durable linked-worktree desk key, and archived ackedBy records.
+  ackedFor(
+    recipient: Recipient,
+    id: string,
+    message?: Message | ArchivedMessage,
+  ): boolean;
   ack(key: string, ids: readonly string[]): string[];
   withdraw(match: (message: Message) => boolean): number;
   sweep(now?: number): number;

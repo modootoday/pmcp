@@ -1,6 +1,10 @@
 import { basename, resolve } from "node:path";
 
+import { checkoutOf } from "../checkout.js";
 import type { Message, Recipient } from "../types.js";
+
+const LINKED_WORKTREE =
+  /(?:^|[/\\])\.claude[/\\]worktrees[/\\]([^/\\]+)[/\\]?$/u;
 
 // worktree:<path> names a linked worktree; desk:<path> is its older spelling and still works.
 const KINDS = ["session", "alias", "role", "worktree", "desk"] as const;
@@ -59,19 +63,40 @@ export function addressedTo(message: Message, recipient: Recipient): boolean {
   );
 }
 
+// Durable desk name for a linked worktree; undefined for the main checkout.
+export function deskAlias(worktree?: string): string | undefined {
+  if (!worktree) return undefined;
+  const named = LINKED_WORKTREE.exec(worktree)?.[1];
+  if (named) return named;
+  const checkout = checkoutOf(worktree);
+  if (checkout && !checkout.main) return basename(checkout.root);
+  return undefined;
+}
+
 // The sender never receives its own message, even one sent to all.
 export function sentBy(message: Message, recipient: Recipient): boolean {
-  const { session, alias } = message.from;
+  const { session, alias, desk } = message.from;
   if (session && session === recipient.session) return true;
   if (alias && recipient.session) {
     const bare = alias.replace(/^session:/u, "");
     if (bare && recipient.session.startsWith(bare)) return true;
   }
-  return !!alias && alias === recipient.alias;
+  const recipientDesk = deskAlias(recipient.worktree);
+  if (desk && (desk === recipientDesk || desk === recipient.alias)) return true;
+  return !!alias && (alias === recipient.alias || alias === recipientDesk);
 }
 
 // Inbox directory name: session ids are already safe; an alias is prefixed with @.
 export function inboxKey(recipient: { session?: string; alias?: string }) {
   if (recipient.session) return recipient.session.replace(/[^\w-]/gu, "_");
   return `@${(recipient.alias ?? "operator").replace(/[^\w.-]/gu, "_")}`;
+}
+
+// Linked worktrees share one durable ack key across runtime swaps.
+export function ackKeyOf(recipient: {
+  key: string;
+  worktree?: string;
+}): string {
+  const desk = deskAlias(recipient.worktree);
+  return desk ? inboxKey({ alias: desk }) : recipient.key;
 }

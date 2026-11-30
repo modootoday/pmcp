@@ -43,6 +43,7 @@ const MAILBOX_KEYS = [
   "ttl_minutes",
   "max_delivered",
   "audit",
+  "archive_days",
   "wake",
   "events",
 ];
@@ -97,6 +98,15 @@ export function readMailbox(raw: unknown): MailboxSettings {
       5,
     ),
     audit: flag(mailbox["audit"], "[sessions.mailbox] audit", true),
+    // Omit default archiveDays so compiled policy hashes stay unchanged when unset.
+    ...(mailbox["archive_days"] !== undefined
+      ? {
+          archiveDays: nonNegativeInteger(
+            mailbox["archive_days"],
+            "[sessions.mailbox] archive_days",
+          ),
+        }
+      : {}),
     // Only when on, so mailboxes without wake keep the same compiled policy and hash.
     ...(flag(mailbox["wake"], "[sessions.mailbox] wake", false)
       ? { wake: true }
@@ -113,6 +123,13 @@ function table(
   if (value === null || typeof value !== "object" || Array.isArray(value))
     throw new Error(`${where} must be a table`);
   return value as Record<string, unknown>;
+}
+
+function nonNegativeInteger(value: unknown, where: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`${where} must be a non-negative integer`);
+  }
+  return value;
 }
 
 function positiveInteger(

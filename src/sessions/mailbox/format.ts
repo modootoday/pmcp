@@ -1,4 +1,4 @@
-import type { Message } from "../types.js";
+import type { ArchivedMessage, Message } from "../types.js";
 
 const text = (value: unknown): value is string => typeof value === "string";
 
@@ -19,6 +19,17 @@ export function asMessage(value: unknown): Message | null {
     from !== null &&
     typeof from === "object";
   return valid ? (value as Message) : null;
+}
+
+export function asArchivedMessage(value: unknown): ArchivedMessage | null {
+  if (!asMessage(value)) return null;
+  const fields = value as Record<string, unknown>;
+  const ackedBy = fields["ackedBy"];
+  const validAckedBy =
+    ackedBy === undefined || (Array.isArray(ackedBy) && ackedBy.every(text));
+  return text(fields["archivedAt"]) && validAckedBy
+    ? (value as ArchivedMessage)
+    : null;
 }
 
 const MAX_BODY = 600;

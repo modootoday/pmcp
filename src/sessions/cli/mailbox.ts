@@ -10,14 +10,21 @@ import {
 import { inferSession } from "../identity.js";
 import { ancestors } from "../liveness.js";
 import {
+  ackKeyOf,
   addressedTo,
+  deskAlias,
   inboxKey,
   normalizeSelector,
   sentBy,
 } from "../mailbox/select.js";
 import { isOperator } from "../operator-cli.js";
 import { pmcpCommand } from "../projector-cli.js";
-import type { Message, Recipient, SessionStore } from "../types.js";
+import type {
+  ArchivedMessage,
+  Message,
+  Recipient,
+  SessionStore,
+} from "../types.js";
 import { wakeRecipients } from "../wake/index.js";
 import { storeFrom } from "./verbs.js";
 
@@ -67,7 +74,8 @@ function aliasOf(
 function caller(context: CommandContext, store: SessionStore): Recipient {
   const session = sessionOf(context, store);
   const record = session ? store.registry.get(session) : null;
-  const alias = aliasOf(context, session, record?.alias);
+  const desk = deskAlias(record?.worktree);
+  const alias = aliasOf(context, session, record?.alias ?? desk);
   const roles = Array.isArray(record?.["roles"])
     ? (record["roles"] as string[])
     : [];
@@ -119,12 +127,14 @@ async function sent(
   replyTo?: string,
 ): Promise<number> {
   const me = caller(context, store);
+  const desk = deskAlias(me.worktree);
   const subject = one(context.args, "subject");
   const ttlMinutes = ttlOf(context);
   const message = store.mailbox.send({
     from: {
       ...(me.session ? { session: me.session } : {}),
       ...(me.alias ? { alias: me.alias } : {}),
+      ...(desk ? { desk } : {}),
     },
     to,
     body: bodyOf(context, replyTo ? 2 : 1),
@@ -172,12 +182,16 @@ export function send(context: CommandContext): Promise<number> {
 export function reply(context: CommandContext): Promise<number> {
   const store = mailboxOf(context);
   const id = context.args.positional[1];
-  const original = id ? store.mailbox.get(id) : null;
+  const original = id ? store.mailbox.find(id) : null;
   if (!original) throw new ArgumentError(`no message ${id ?? ""} to reply to`);
-  const { session, alias } = original.from;
-  const to = session
-    ? [`session:${session}`]
-    : [`alias:${alias ?? "operator"}`];
+  const { session, alias, desk } = original.from;
+  const fromRecord = session ? store.registry.get(session) : null;
+  const targetDesk = desk ?? deskAlias(fromRecord?.worktree);
+  const to = targetDesk
+    ? [`alias:${targetDesk}`]
+    : session
+      ? [`session:${session}`]
+      : [`alias:${alias ?? "operator"}`];
   return sent(context, store, to, original.id);
 }
 
@@ -243,25 +257,28 @@ export function inbox(context: CommandContext): number {
     );
   const limit = limitOf(context);
 
-  let messages: Message[];
+  let messages: (Message | ArchivedMessage)[];
   if (all) messages = store.mailbox.list();
   else if (history)
     messages = store.mailbox
-      .list()
+      .stored()
       .filter((message) => addressedTo(message, me) && !sentBy(message, me));
   else if (sentOnly)
-    messages = store.mailbox.list().filter((message) => sentBy(message, me));
+    messages = store.mailbox.stored().filter((message) => sentBy(message, me));
   else if (threadId !== undefined) {
-    messages = threadOf(store.mailbox.list(), threadId);
+    messages = threadOf(store.mailbox.stored(), threadId);
     if (messages.length === 0)
       throw new ArgumentError(`no message ${threadId} found`);
   } else messages = store.mailbox.inbox(me);
 
   if (limit !== undefined) messages = messages.slice(-limit);
-  const rows = messages.map((message) => ({
-    ...message,
-    acked: store.mailbox.acked(me.key, message.id),
-  }));
+  const rows = messages.map((message) => {
+    const { ackedBy: _ackedBy, ...rest } = message as ArchivedMessage;
+    return {
+      ...rest,
+      acked: store.mailbox.ackedFor(me, message.id, message),
+    };
+  });
   if (context.args.flags.has("json")) {
     context.ui.data(`${JSON.stringify(rows, null, 2)}\n`);
     return 0;
@@ -269,7 +286,12 @@ export function inbox(context: CommandContext): number {
   if (rows.length === 0) context.ui.results.line("no messages");
   const showState = history || all || threadId !== undefined;
   for (const row of rows) {
-    const state = showState ? ` [${row.acked ? "read" : "unread"}]` : "";
+    const isArchived = "archivedAt" in row && Boolean(row.archivedAt);
+    const state = showState
+      ? ` [${row.acked ? "read" : "unread"}${isArchived ? ", archived" : ""}]`
+      : isArchived
+        ? " [archived]"
+        : "";
     const reply =
       threadId !== undefined && row.replyTo ? ` (re ${row.replyTo})` : "";
     const subject = row.subject ? ` (${row.subject})` : "";
@@ -286,7 +308,7 @@ export function ack(context: CommandContext): number {
   const ids = context.args.positional.slice(1);
   if (ids.length === 0)
     throw new ArgumentError("pmcp sessions ack needs message ids");
-  const done = store.mailbox.ack(caller(context, store).key, ids);
+  const done = store.mailbox.ack(ackKeyOf(caller(context, store)), ids);
   const missing = ids.filter((id) => !done.includes(id));
   print(
     context,
