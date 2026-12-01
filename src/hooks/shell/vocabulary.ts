@@ -17,6 +17,9 @@ export const SHELLS: ReadonlySet<string> = new Set([
   "sh",
   "zsh",
   "dash",
+  "ksh",
+  "ash",
+  "fish",
 ]);
 // Programs that take git's verbs and global options; arks is a git-compatible CLI.
 export const GIT_PROGRAMS: ReadonlySet<string> = new Set(["git", "arks"]);
