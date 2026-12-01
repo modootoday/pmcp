@@ -25,6 +25,7 @@ pub struct SessionInfo {
     pub git_branch: Option<String>,
     pub git_pill: Option<String>,
     pub humans: Option<usize>,
+    pub viewers: Option<usize>,
     pub state_source: Option<String>,
     pub active_tool: Option<String>,
     pub waiting_reason: Option<String>,

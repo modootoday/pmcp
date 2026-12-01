@@ -64,6 +64,11 @@ impl Registry {
             .map_or(0, |list| list.iter().filter(|a| !a.read_only).count())
     }
 
+    pub fn viewers(&self, id: &str) -> usize {
+        let map = self.by_session.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(id).map_or(0, Vec::len)
+    }
+
     pub fn join(
         &self,
         s: &Session,

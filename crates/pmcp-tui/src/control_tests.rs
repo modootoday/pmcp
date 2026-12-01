@@ -342,3 +342,58 @@ fn sole_viewer_auto_resizes_after_external_detach_and_never_shrinks_on_release()
         "sole viewer release must not shrink session: {released:?}"
     );
 }
+
+#[test]
+fn a_second_cockpit_on_the_same_session_stops_the_auto_resize() {
+    let mut app = App::new(200, 50);
+    let mut seen = session("w1", true, true);
+    seen.cols = 120;
+    seen.rows = 40;
+    seen.humans = Some(0);
+    seen.viewers = Some(1);
+    let first = app.update(Event::Sessions(vec![seen.clone()]));
+    assert_eq!(first, vec![attach("w1", 1)]);
+
+    // This cockpit is attached now, so two viewers means another cockpit shares the session.
+    seen.viewers = Some(2);
+    let shared = app.update(Event::Sessions(vec![seen.clone()]));
+    assert!(
+        !shared.iter().any(|e| matches!(e, Effect::ResizePty { .. })),
+        "a shared session must keep its size: {shared:?}"
+    );
+
+    seen.viewers = Some(1);
+    let alone = app.update(Event::Sessions(vec![seen]));
+    assert!(
+        alone.iter().any(|e| matches!(e, Effect::ResizePty { .. })),
+        "the only viewer fits the session to its pane: {alone:?}"
+    );
+}
+
+#[test]
+fn the_last_screen_and_a_list_failure_clear_when_an_empty_list_arrives() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Sessions(vec![session("w1", true, true)]));
+    assert!(app.parser.is_some());
+
+    // The daemon went away: the attach closes and the list fails, then it answers with nothing.
+    app.update(Event::Closed { serial: 1 });
+    app.update(Event::Failed(Failure::new(
+        "list",
+        "host_unreachable",
+        "gone",
+    )));
+    assert!(app.failure.is_some());
+    app.update(Event::Sessions(Vec::new()));
+    assert!(app.failure.is_none());
+    assert!(app.parser.is_none());
+    assert!(app.target.is_none());
+}
+
+#[test]
+fn a_failure_of_another_action_survives_a_list_refresh() {
+    let mut app = App::new(160, 48);
+    app.update(Event::Failed(Failure::new("spawn", "workdir_failed", "no")));
+    app.update(Event::Sessions(vec![session("w1", true, true)]));
+    assert!(app.failure.is_some());
+}

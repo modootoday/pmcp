@@ -265,8 +265,14 @@ impl App {
         self.pre_resize.clone()
     }
 
+    // Alone when every attach the daemon counts is this cockpit's own. A daemon that reports no
+    // viewer count only tells writable attaches apart, so a second cockpit stays unseen there.
     pub(crate) fn sole_viewer(&self, info: &SessionInfo) -> bool {
-        info.humans == Some(0)
+        let Some(viewers) = info.viewers else {
+            return info.humans == Some(0);
+        };
+        let own = self.attached.iter().filter(|a| a.id == info.id).count();
+        viewers <= own
     }
 
     pub(crate) fn should_auto_resize(&self, info: &SessionInfo) -> bool {
@@ -408,6 +414,10 @@ impl App {
                 _ => Vec::new(),
             },
             Event::Sessions(list) => {
+                // A list that arrived answers the last failed list.
+                if self.failure.as_ref().is_some_and(|f| f.action == "list") {
+                    self.failure = None;
+                }
                 let mut effects = self.on_sessions(list);
                 effects.extend(self.show_spawned());
                 effects
@@ -591,6 +601,12 @@ impl App {
             .and_then(|id| self.sessions.iter().find(|s| &s.id == id))
             .cloned();
         let same = self.attached.as_ref().map(|a| &a.id) == target.as_ref();
+        // Nothing attached and nothing to show: the last session's screen must not stay up.
+        if same && target.is_none() {
+            self.target = None;
+            self.parser = None;
+            return effects;
+        }
         if same {
             if let Some(s) = &info {
                 if self.phase == Phase::ReadOnly

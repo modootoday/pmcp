@@ -183,6 +183,8 @@ impl Daemon {
                 // Who else drives it: a live harness lease, and people attached with write access.
                 v["leased"] = json!(self.leases.leased(&s.id));
                 v["humans"] = json!(self.attached.humans(&s.id));
+                // Every attach, read-only ones too: a viewer needs it to know it is not alone.
+                v["viewers"] = json!(self.attached.viewers(&s.id));
                 Ok(v)
             }
             Request::Wait(w) => {
