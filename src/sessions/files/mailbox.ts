@@ -25,7 +25,6 @@ import { readJson } from "./json.js";
 const ID = /^\d{13}-[0-9a-f]{8}$/u;
 const SAFE_KEY = /^@?[\w.-]+$/u;
 const ARCHIVE_FILE = /^(\d{4})-(\d{2})\.jsonl$/u;
-const MONTH_PREFIX = /^\d{4}-\d{2}/u;
 const DEFAULT_ARCHIVE_DAYS = 30;
 const DAY_MS = 86_400_000;
 
@@ -104,9 +103,8 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
   };
   const archiveExpired = (message: Message, now: number) => {
     if (archiveDays <= 0) return;
-    const month = MONTH_PREFIX.test(message.createdAt)
-      ? message.createdAt.slice(0, 7)
-      : new Date(now).toISOString().slice(0, 7);
+    // Filed under the month it was archived in: retention counts from archiving, not creation.
+    const month = new Date(now).toISOString().slice(0, 7);
     const ackedBy = ackHolders(message.id);
     const entry: ArchivedMessage = {
       ...message,

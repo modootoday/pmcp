@@ -123,10 +123,7 @@ fn subscribe(out: &mut UnixStream, daemon: &Daemon, id: &str) {
     let mut last_dialog: Option<String> = None;
     let signals = daemon.signals_of(&session.id);
     loop {
-        let st = {
-            let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
-            state_with_signals(&session, Some(&sig))
-        };
+        let st = state_with_signals(&session, Some(&signals));
         let idle = st["idle"].as_bool().unwrap_or(false);
         let dialog = st["dialog"].as_str().map(String::from);
         let mut events = Vec::new();

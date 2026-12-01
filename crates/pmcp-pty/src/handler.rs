@@ -172,17 +172,14 @@ impl Daemon {
             Request::State { id } => {
                 let s = self.find(&id)?;
                 let signals = self.signals_of(&s.id);
-                let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
-                let mut v = state_with_signals(&s, Some(&sig));
+                let mut v = state_with_signals(&s, Some(&signals));
                 v["instance"] = json!(self.instance);
                 Ok(v)
             }
             Request::Observe { id, lines } => {
                 let s = self.find(&id)?;
                 let signals = self.signals_of(&s.id);
-                let sig = signals.lock().unwrap_or_else(|e| e.into_inner());
-                let mut v = observe_with_signals(&s, &self.instance, lines, Some(&sig));
-                drop(sig);
+                let mut v = observe_with_signals(&s, &self.instance, lines, Some(&signals));
                 // Who else drives it: a live harness lease, and people attached with write access.
                 v["leased"] = json!(self.leases.leased(&s.id));
                 v["humans"] = json!(self.attached.humans(&s.id));

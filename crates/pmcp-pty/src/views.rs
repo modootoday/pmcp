@@ -2,7 +2,7 @@
 // typed view an AI caller should use.
 use crate::proto::utc_iso;
 use crate::session::Session;
-use crate::signals::{HookPhase, Signals};
+use crate::signals::{HookPhase, Shared};
 use serde_json::{Value, json};
 
 pub fn screen(s: &Session) -> Value {
@@ -21,19 +21,22 @@ pub fn screen(s: &Session) -> Value {
     })
 }
 
-pub fn state_with_signals(s: &Session, signals: Option<&Signals>) -> Value {
+pub fn state_with_signals(s: &Session, signals: Option<&Shared>) -> Value {
     let (m, idle_ms, alive) = s.observe();
+    // Lock order is terminal, then signals, the same as the turn and wait loops.
     let t = s.term();
     let exit = t.exit.clone();
     let input_box_empty = match m.dialog {
         Some(_) => None,
         None => m.input_empty,
     };
-    let (idle, state_source) = match signals {
-        Some(sig) if sig.hooks_live && sig.phase != HookPhase::Unknown => {
-            (sig.phase == HookPhase::Idle && m.dialog.is_none(), "hook")
-        }
-        _ => (idle_ms >= s.profile.idle_ms, "screen"),
+    let hook_phase = signals.and_then(|shared| {
+        let sig = shared.lock().unwrap_or_else(|e| e.into_inner());
+        (sig.hooks_live && sig.phase != HookPhase::Unknown).then_some(sig.phase)
+    });
+    let (idle, state_source) = match hook_phase {
+        Some(phase) => (phase == HookPhase::Idle && m.dialog.is_none(), "hook"),
+        None => (idle_ms >= s.profile.idle_ms, "screen"),
     };
     json!({
         "ok": true, "id": s.id, "name": s.name, "profile": s.profile.name, "pid": s.pid, "alive": alive,

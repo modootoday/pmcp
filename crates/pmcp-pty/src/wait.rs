@@ -89,13 +89,7 @@ pub fn wait_with_signals(
             let fired =
                 fired.unwrap_or_else(|| (if timed_out { "timeout" } else { "exited" }).into());
             let after_ms = start.elapsed().as_millis() as u64;
-            let obs = match signals {
-                Some(shared) => {
-                    let g = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    observe_with_signals(s, instance, None, Some(&g))
-                }
-                None => observe_with_signals(s, instance, None, None),
-            };
+            let obs = observe_with_signals(s, instance, None, signals);
             return Ok(json!({ "ok": true, "fired": fired, "after_ms": after_ms, "observe": obs }));
         }
         let left = deadline.saturating_sub(start.elapsed());

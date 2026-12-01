@@ -115,7 +115,29 @@ fn run() -> Result<(), String> {
     }
 }
 
+// A hook runner reads a non-zero exit as a refusal, so emit answers and exits 0 whatever fails.
+fn emit_only(raw: Vec<String>) {
+    let supported = pmcp_pty::platform::require("pmcp-pty").is_ok();
+    let done = match parse_args(raw) {
+        Ok(args) if supported => emit::run(
+            args.socket.as_deref(),
+            args.harness.as_deref(),
+            args.event.as_deref(),
+        )
+        .is_ok(),
+        _ => false,
+    };
+    if !done {
+        println!("{{}}");
+    }
+}
+
 fn main() {
+    let raw: Vec<String> = std::env::args().skip(1).collect();
+    if raw.first().map(String::as_str) == Some("emit") {
+        emit_only(raw);
+        return;
+    }
     if let Err(e) = pmcp_pty::platform::require("pmcp-pty") {
         eprintln!("{e}");
         std::process::exit(2);

@@ -115,6 +115,26 @@ describe("mailbox archive and retention", () => {
     expect(readdirSync(archiveDir)).toEqual([]);
   });
 
+  it("keeps a message that was swept long after it was created", () => {
+    const store = scratchStore({
+      mailbox: { ...MAILBOX_ON, archiveDays: 30 },
+    });
+    const old = store.mailbox.send({
+      from: { alias: "operator" },
+      to: ["alias:dani"],
+      body: "swept three months late",
+      ttlMinutes: 1,
+    });
+    const late = Date.now() + 95 * 86_400_000;
+
+    expect(store.mailbox.sweep(late)).toBe(1);
+
+    expect(store.mailbox.find(old.id)?.body).toBe("swept three months late");
+    expect(readdirSync(join(store.dir, "archive"))).toEqual([
+      `${new Date(late).toISOString().slice(0, 7)}.jsonl`,
+    ]);
+  });
+
   it("skips archiving when archive_days = 0", () => {
     const store = scratchStore({
       mailbox: { ...MAILBOX_ON, archiveDays: 0 },

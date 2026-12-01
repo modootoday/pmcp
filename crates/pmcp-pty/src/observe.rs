@@ -2,7 +2,7 @@ use crate::dialog::parse_dialog;
 use crate::driver_claude;
 use crate::profile::{Profile, ScreenMatch};
 use crate::session::Session;
-use crate::signals::{HookPhase, Signals};
+use crate::signals::{HookPhase, Shared, Signals};
 use crate::term::Term;
 use crate::transcript::clean;
 use crate::version::drift;
@@ -117,10 +117,13 @@ pub fn observe_with_signals(
     s: &Session,
     instance: &str,
     lines: Option<usize>,
-    signals: Option<&Signals>,
+    signals: Option<&Shared>,
 ) -> Value {
+    // Lock order is terminal, then signals, the same as the turn and wait loops.
     let mut t = s.settle();
-    let snap = snapshot_with_signals(s, &mut t, signals);
+    let guard = signals.map(|shared| shared.lock().unwrap_or_else(|e| e.into_inner()));
+    let snap = snapshot_with_signals(s, &mut t, guard.as_deref());
+    drop(guard);
     let rows = t.rows();
     let dialog = match &snap.matched.dialog {
         Some(name) => parse_dialog(&s.profile, &rows, name),
