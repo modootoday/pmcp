@@ -343,6 +343,8 @@ no longer matches pmcp.lock is still refused, table or not. The runtime timeout 
 projects covers every try plus the hook's startup, so the runtime never stops the hook
 before the table decides.
 
+A `hook-body.mjs` that cannot load at all (missing, empty, cut short or throwing) has no policy or runtime adapter to judge by, so `hook.mjs` refuses every tool call with exit 2 and a line saying why, whatever `pass` lists; other events pass so a session can still start. Run `pmcp project` to restore the body. A session cannot do that damage itself: a Write or Edit of `hook-body.mjs`, `hook.mjs`, `policy.json` or `pmcp.lock`, and a shell call that redirects into, copies over, moves, removes or edits one of them, is refused. Reading them, and `git add pmcp.lock`, stay allowed.
+
 Either way the call carries one line naming the guard and the cause, e.g.
 `pmcp hooks: sessions.leases failed (timeout 2000 ms); refused`.
 

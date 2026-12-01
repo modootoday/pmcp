@@ -1,6 +1,7 @@
 import type { CompiledPolicy } from "./compiled.js";
 import type { Decision, HookInput } from "./contract.js";
 import { compose, lower } from "./dispatch/compose.js";
+import { protectBundle } from "./dispatch/bundle.js";
 import { deferContext } from "./dispatch/defer.js";
 import { emergencyActive, protectOffFile } from "./dispatch/emergency.js";
 import { withSteps } from "./dispatch/enrich.js";
@@ -30,7 +31,7 @@ export async function dispatch(
     ),
   );
   const composed = lower(
-    compose([protect, ...decisions]),
+    compose([protect, protectBundle(input), ...decisions]),
     compiled.lowering[input.runtime],
   );
   // A continued Stop is kept silent, so held context waits for the next event instead.

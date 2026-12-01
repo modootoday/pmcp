@@ -9,7 +9,7 @@ Rules for the hook core. Package rules: ../../AGENTS.md. User-facing behaviour:
 - The bundle (entry.ts -> dist/hook-body.js -> .agents/pmcp-hooks/hook-body.mjs) loads contract,
   runtimes, policies, dispatch, the logger, the files store and node builtins only. Never zod,
   smol-toml, yaml, the MCP server, compile, or any CLI module. loader.ts -> hook.mjs only enables
-  the compile cache and imports the body; a body that fails to load fails open.
+  the compile cache and imports the body; a body that fails to load refuses tool calls (exit 2).
 - Target: median hook run at or under 100 ms, at most 30 ms over bare node. Do not spawn processes
   on the common path; git facts come from ../sessions/checkout.ts, which reads .git files.
 - In the bundle, node:fs, node:crypto and node:child_process resolve to lazy shims (tsup.config.ts

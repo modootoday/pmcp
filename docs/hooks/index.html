@@ -315,6 +315,7 @@ session store or evaluate): the call is judged by its tool kind alone. A policy 
 no longer matches pmcp.lock is still refused, table or not. The runtime timeout pmcp
 projects covers every try plus the hook&#39;s startup, so the runtime never stops the hook
 before the table decides.</p>
+<p>A <code>hook-body.mjs</code> that cannot load at all (missing, empty, cut short or throwing) has no policy or runtime adapter to judge by, so <code>hook.mjs</code> refuses every tool call with exit 2 and a line saying why, whatever <code>pass</code> lists; other events pass so a session can still start. Run <code>pmcp project</code> to restore the body. A session cannot do that damage itself: a Write or Edit of <code>hook-body.mjs</code>, <code>hook.mjs</code>, <code>policy.json</code> or <code>pmcp.lock</code>, and a shell call that redirects into, copies over, moves, removes or edits one of them, is refused. Reading them, and <code>git add pmcp.lock</code>, stay allowed.</p>
 <p>Either way the call carries one line naming the guard and the cause, e.g.
 <code>pmcp hooks: sessions.leases failed (timeout 2000 ms); refused</code>.</p>
 <h2 id="hookschecksafter_edit-and-hookscheckson_stop"><code>[hooks.checks.after_edit]</code> and <code>[hooks.checks.on_stop]</code></h2>

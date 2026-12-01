@@ -22,7 +22,9 @@ if (process.env["PMCP_HOOK_COMPILE_CACHE"] !== "off") {
 const BODY = new URL("./hook-body.mjs", import.meta.url).href;
 const root = join(import.meta.dirname, "../..");
 
-// A body that cannot load fails open, like a hook.mjs that cannot load today.
+// Without the body there is no runtime adapter or policy to judge a call by, so a tool call is
+// refused (exit 2 blocks it in every runtime that has blocking hooks) and other events pass:
+// a broken bundle must not stop a session from starting, and pmcp project --check reports it.
 try {
   const body = (await import(BODY)) as {
     main: (argv: readonly string[], root: string) => Promise<number>;
@@ -30,6 +32,9 @@ try {
   process.exitCode = await body.main(process.argv.slice(2), root);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
-  process.stderr.write(`pmcp hook body did not load: ${message}\n`);
-  process.exitCode = 0;
+  const blocking = process.argv[3] === "before_tool";
+  process.stderr.write(
+    `pmcp hooks: the hook body did not load (${message.split("\n")[0]}); ${blocking ? "refused; run pmcp project to restore it" : "passed"}\n`,
+  );
+  process.exitCode = blocking ? 2 : 0;
 }
