@@ -28,6 +28,18 @@ const ARCHIVE_FILE = /^(\d{4})-(\d{2})\.jsonl$/u;
 const DEFAULT_ARCHIVE_DAYS = 30;
 const DAY_MS = 86_400_000;
 
+const SAME_BURST_MS = 1000;
+let lastCreated = 0;
+
+// Ids sort by creation time, so two messages made in one millisecond by one process would
+// swap at random. A clock that jumped back further than a burst starts over.
+function nextCreated(): number {
+  const now = Date.now();
+  const inBurst = now <= lastCreated && lastCreated - now < SAME_BURST_MS;
+  lastCreated = inBurst ? lastCreated + 1 : now;
+  return lastCreated;
+}
+
 export function mailboxPaths(dir: string) {
   return {
     messages: join(dir, "messages"),
@@ -179,7 +191,7 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
     settings,
     send(input) {
       mkdirSync(messages, { recursive: true, mode: 0o700 });
-      const created = Date.now();
+      const created = nextCreated();
       const ttl = input.ttlMinutes ?? settings.ttlMinutes;
       for (let attempt = 0; ; attempt += 1) {
         if (attempt === 8)
