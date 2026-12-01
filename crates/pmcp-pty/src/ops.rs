@@ -11,10 +11,17 @@ use std::collections::BTreeMap;
 
 impl Daemon {
     pub(super) fn list(&self, want: &BTreeMap<String, String>) -> Value {
-        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        // The registry lock is dropped before any terminal lock is taken, so one session whose
+        // terminal is held cannot stall every request that looks a session up.
+        let sessions: Vec<_> = {
+            let all = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            all.iter()
+                .filter(|s| want.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
+                .cloned()
+                .collect()
+        };
         let items: Vec<Value> = sessions
             .iter()
-            .filter(|s| want.iter().all(|(k, v)| s.labels.get(k) == Some(v)))
             .map(|s| json!({ "id": s.id, "name": s.name, "cwd": s.cwd, "argv": s.argv, "profile": s.profile.name, "pid": s.pid, "alive": s.term().exit.is_none(), "labels": s.labels }))
             .collect();
         json!({ "ok": true, "instance": self.instance, "sessions": items })
