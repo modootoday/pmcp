@@ -1,3 +1,4 @@
+import type { FailureCall } from "./failure-call.js";
 import type {
   Decision,
   HookInput,
@@ -47,6 +48,8 @@ export interface NativeHookFile {
 }
 
 export interface RuntimeAdapter {
+  // Where the loader finds a tool call in this runtime's payload when the body cannot load.
+  readonly failureCall: FailureCall;
   synthetic(options: SyntheticOptions): Record<string, unknown>;
   readonly id: RuntimeId;
   readonly capabilities: Capabilities;

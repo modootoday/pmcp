@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { MailboxSettings } from "../sessions/types.js";
 import type { GateLocation, LeaseFiles } from "../sessions/lease-files.js";
 import type { FailureSettings } from "./dispatch/failure.js";
+import type { FailureCall } from "./runtimes/failure-call.js";
 import type { Mode, RuntimeId } from "./contract.js";
 import {
   rememberVerified,
@@ -66,6 +67,8 @@ export interface CompiledPolicy {
   readonly emergencyOffFile?: string;
   // [hooks.failure], only when declared.
   readonly failure?: FailureSettings;
+  // How the loader reads a tool call per runtime when the body cannot load.
+  readonly failureCalls?: Readonly<Record<string, FailureCall>>;
 
   readonly stateDir?: string;
 

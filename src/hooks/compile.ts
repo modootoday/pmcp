@@ -113,6 +113,10 @@ export function compileHooks(
       ? { emergencyOffFile: table.emergencyOffFile }
       : {}),
     ...(table.failure ? { failure: table.failure } : {}),
+    // Always, so a loader whose body is gone can still let the repair through.
+    failureCalls: Object.fromEntries(
+      table.targets.map((id) => [id, RUNTIMES[id].failureCall]),
+    ),
     ...(sessions.stateDir ? { stateDir: sessions.stateDir } : {}),
     ...(table.errorLog ? { logFile: table.errorLog } : {}),
     log: { ...readLoggingTable(tables.logging), enabled: table.logEnabled },

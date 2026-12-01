@@ -1,6 +1,7 @@
+import { failureCall } from "../failure-call.js";
 import type { NativeBinding, RuntimeAdapter } from "../types.js";
 import { capabilities } from "./capabilities.js";
-import { NATIVE_EVENTS, matcherFor } from "./events.js";
+import { NATIVE_EVENTS, matcherFor, TOOL_KINDS } from "./events.js";
 import { render, verdict } from "./output.js";
 import { normalize } from "./payload.js";
 import { HOOKS_FILE, project } from "./projection.js";
@@ -12,6 +13,16 @@ export const SESSION_END_TIMEOUT_SEC = 3;
 
 export const codex: RuntimeAdapter = {
   id: "codex",
+  failureCall: failureCall(
+    {
+      tool: ["tool_name"],
+      command: ["tool_input.command"],
+      cwd: ["cwd"],
+      paths: [],
+      patch: ["tool_input.command"],
+    },
+    TOOL_KINDS,
+  ),
   synthetic,
   capabilities,
   bindings(event, tools, timeoutSec): NativeBinding[] {

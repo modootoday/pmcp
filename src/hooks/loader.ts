@@ -4,7 +4,9 @@
 // Builtins come from getBuiltinModule because an ESM import builds a facade over each module.
 const { enableCompileCache } = process.getBuiltinModule("node:module");
 const { homedir } = process.getBuiltinModule("node:os");
-const { join } = process.getBuiltinModule("node:path");
+const { join, resolve, relative, isAbsolute } =
+  process.getBuiltinModule("node:path");
+const { readFileSync, statSync } = process.getBuiltinModule("node:fs");
 
 function cacheDirectory(): string {
   const base = process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache");
@@ -22,19 +24,112 @@ if (process.env["PMCP_HOOK_COMPILE_CACHE"] !== "off") {
 const BODY = new URL("./hook-body.mjs", import.meta.url).href;
 const root = join(import.meta.dirname, "../..");
 
-// Without the body there is no runtime adapter or policy to judge a call by, so a tool call is
-// refused (exit 2 blocks it in every runtime that has blocking hooks) and other events pass:
-// a broken bundle must not stop a session from starting, and pmcp project --check reports it.
+// What a loader without its body can still do for a tool call: the repair, and what
+// [hooks.failure] passes. policy.json is read unverified (the body does the check), which is
+// why the bundle files are ones a session may not write.
+const REPAIR =
+  /^(?:(?:[\w.~-]*\/)*pmcp|npx (?:-y )?(?:@modootoday\/)?pmcp|bunx pmcp) project(?: --check)?$/u;
+
+interface Call {
+  tool: string[];
+  command: string[];
+  cwd: string[];
+  paths: string[];
+  patch?: string[];
+  read: string[];
+  edit: string[];
+  shell: string[];
+}
+
+function pick(value: unknown, keys: readonly string[]): unknown {
+  for (const key of keys) {
+    let found: unknown = value;
+    for (const part of key.split("."))
+      found = (found as Record<string, unknown> | undefined)?.[part];
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function inside(path: string, base: string): boolean {
+  const rest = relative(base, path);
+  return rest !== ".." && !rest.startsWith("../") && !isAbsolute(rest);
+}
+
+// "repair", "read" or "edit" when the call goes through, otherwise a reason it does not.
+function judge(runtime: string): string | null {
+  const payload = JSON.parse(readFileSync(0, "utf8")) as unknown;
+  const policy = JSON.parse(
+    readFileSync(join(root, ".agents/pmcp-hooks/policy.json"), "utf8"),
+  ) as {
+    failure?: { pass?: string[] };
+    failureCalls?: Record<string, Call>;
+  };
+  const call = policy.failureCalls?.[runtime];
+  if (!call) return null;
+  const name = String(pick(payload, call.tool));
+  const pass = policy.failure?.pass ?? [];
+  if (call.shell.includes(name)) {
+    const command = pick(payload, call.command);
+    return typeof command === "string" && REPAIR.test(command.trim())
+      ? "repair"
+      : null;
+  }
+  if (call.read.includes(name)) return pass.includes("read") ? "read" : null;
+  if (!call.edit.includes(name) || !pass.includes("edit-own-worktree"))
+    return null;
+  const named = call.paths.flatMap((key) => {
+    const value = pick(payload, [key]);
+    return typeof value === "string" ? [value] : [];
+  });
+  const patch = call.patch ? pick(payload, call.patch) : undefined;
+  if (typeof patch === "string")
+    for (const line of patch.matchAll(
+      /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gmu,
+    ))
+      named.push(line[1]!);
+  const cwd = pick(payload, call.cwd);
+  const base = typeof cwd === "string" ? cwd : root;
+  // The checkout of a desk has a .git file; the main checkout has a directory.
+  let linked = false;
+  try {
+    linked = statSync(join(root, ".git")).isFile();
+  } catch {
+    // Not a checkout this loader can tell; no edit passes.
+  }
+  return linked &&
+    named.length > 0 &&
+    named.every((path) => inside(resolve(base, path), root))
+    ? "edit"
+    : null;
+}
+
 try {
   const body = (await import(BODY)) as {
     main: (argv: readonly string[], root: string) => Promise<number>;
   };
   process.exitCode = await body.main(process.argv.slice(2), root);
 } catch (error) {
-  const message = error instanceof Error ? error.message : String(error);
-  const blocking = process.argv[3] === "before_tool";
-  process.stderr.write(
-    `pmcp hooks: the hook body did not load (${message.split("\n")[0]}); ${blocking ? "refused; run pmcp project to restore it" : "passed"}\n`,
-  );
-  process.exitCode = blocking ? 2 : 0;
+  const cause = (error instanceof Error ? error.message : String(error)).split(
+    "\n",
+  )[0];
+  const head = `pmcp hooks: the hook body did not load (${cause})`;
+  // Only a tool call can be refused; other events pass so a session can still start.
+  if (process.argv[3] !== "before_tool") {
+    process.stderr.write(`${head}; passed\n`);
+    process.exitCode = 0;
+  } else {
+    let allowed: string | null = null;
+    try {
+      allowed = judge(process.argv[2] ?? "");
+    } catch {
+      // A policy or payload this cannot read allows nothing.
+    }
+    process.stderr.write(
+      allowed
+        ? `${head}; passed (${allowed}) with a warning; run pmcp project to restore it\n`
+        : `${head}; refused. pmcp project restores it, and that command and what [hooks.failure] passes still go through\n`,
+    );
+    process.exitCode = allowed ? 0 : 2;
+  }
 }
