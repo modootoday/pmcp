@@ -30,23 +30,37 @@ function commandFor(ssot, harness) {
   return ssot.commandTemplate.replaceAll("{{harness}}", harness);
 }
 
+// Telemetry never decides a tool call: a missing or older pmcp-pty answers like a quiet one.
+function orQuiet(command, reply = "{}") {
+  return `${command} || echo '${reply}'`;
+}
+
 function buildGroupedHooks(entries, command, timeout) {
   const hooks = {};
   for (const item of entries) {
     const group = {
       ...(item.matcher !== undefined ? { matcher: item.matcher } : {}),
-      hooks: [{ type: "command", command, timeout }],
+      hooks: [{ type: "command", command: orQuiet(command), timeout }],
     };
     hooks[item.event] = [group];
   }
   return { hooks };
 }
 
+function agyReply(event) {
+  if (event === "PreToolUse") return '{"decision":"allow"}';
+  return "{}";
+}
+
 function buildAntigravityHooks(spec, command, timeout) {
   const set = {};
   for (const ev of spec.flatEvents ?? []) {
     set[ev] = [
-      { type: "command", command: `${command} --event ${ev}`, timeout },
+      {
+        type: "command",
+        command: orQuiet(`${command} --event ${ev}`, agyReply(ev)),
+        timeout,
+      },
     ];
   }
   for (const item of spec.groupedEvents ?? []) {
@@ -56,7 +70,10 @@ function buildAntigravityHooks(spec, command, timeout) {
         hooks: [
           {
             type: "command",
-            command: `${command} --event ${item.event}`,
+            command: orQuiet(
+              `${command} --event ${item.event}`,
+              agyReply(item.event),
+            ),
             timeout,
           },
         ],
