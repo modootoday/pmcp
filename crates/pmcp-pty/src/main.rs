@@ -118,6 +118,7 @@ fn run() -> Result<(), String> {
 // A hook runner reads a non-zero exit as a refusal, so emit answers and exits 0 whatever fails.
 fn emit_only(raw: Vec<String>) {
     let supported = pmcp_pty::platform::require("pmcp-pty").is_ok();
+    let fallback = emit::reply_without_running(&raw);
     let done = match parse_args(raw) {
         Ok(args) if supported => emit::run(
             args.socket.as_deref(),
@@ -128,7 +129,7 @@ fn emit_only(raw: Vec<String>) {
         _ => false,
     };
     if !done {
-        println!("{{}}");
+        println!("{fallback}");
     }
 }
 

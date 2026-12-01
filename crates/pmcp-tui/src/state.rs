@@ -271,8 +271,9 @@ impl App {
         let Some(viewers) = info.viewers else {
             return info.humans == Some(0);
         };
-        let own = self.attached.iter().filter(|a| a.id == info.id).count();
-        viewers <= own
+        let main = self.attached.iter().filter(|a| a.id == info.id).count();
+        let extra = self.extra_slots.iter().filter(|s| s.id == info.id).count();
+        viewers <= main + extra
     }
 
     pub(crate) fn should_auto_resize(&self, info: &SessionInfo) -> bool {
@@ -601,13 +602,9 @@ impl App {
             .and_then(|id| self.sessions.iter().find(|s| &s.id == id))
             .cloned();
         let same = self.attached.as_ref().map(|a| &a.id) == target.as_ref();
-        // Nothing attached and nothing to show: the last session's screen must not stay up.
-        if same && target.is_none() {
-            self.target = None;
-            self.parser = None;
-            return effects;
-        }
-        if same {
+        // With nothing attached and nothing to show, the rest still runs: it puts the last
+        // session's size back and takes its screen down.
+        if same && target.is_some() {
             if let Some(s) = &info {
                 if self.phase == Phase::ReadOnly
                     && s.alive
@@ -630,15 +627,16 @@ impl App {
             }
             return effects;
         }
+        // Decided while this cockpit's own attach still counts, or it reads as someone else's.
+        let restore = self
+            .target
+            .clone()
+            .filter(|prev| Some(prev) != target.as_ref())
+            .and_then(|prev| self.restore_pre_resize(&prev));
         if let Some(a) = self.attached.take() {
             effects.push(Effect::Detach { serial: a.serial });
         }
-        if let Some(prev_id) = self.target.clone()
-            && Some(&prev_id) != target.as_ref()
-            && let Some(restore) = self.restore_pre_resize(&prev_id)
-        {
-            effects.push(restore);
-        }
+        effects.extend(restore);
         if let Some(prev) = self.target.clone()
             && Some(&prev) != target.as_ref()
         {

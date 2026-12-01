@@ -30,7 +30,9 @@ pub fn state_with_signals(s: &Session, signals: Option<&Shared>) -> Value {
         Some(_) => None,
         None => m.input_empty,
     };
-    let screen_quiet = idle_ms >= s.profile.idle_ms && m.busy.is_none();
+    // The same quiet test as observe, so state and observe never disagree on an expired phase.
+    let ready = !s.profile.composer_missing(&m);
+    let screen_quiet = idle_ms >= s.profile.idle_ms && m.busy.is_none() && ready;
     let hook_phase = signals.and_then(|shared| {
         let sig = shared.lock().unwrap_or_else(|e| e.into_inner());
         sig.trusted_phase(screen_quiet)

@@ -299,6 +299,15 @@ fn send_event(socket: &Path, req: &Request) {
     let _ = reader.read_line(&mut reply);
 }
 
+/// The reply for a hook that could not run at all, read from the raw arguments alone.
+pub fn reply_without_running(raw: &[String]) -> &'static str {
+    let value_of = |flag: &str| {
+        let at = raw.iter().position(|a| a == flag)?;
+        raw.get(at + 1).map(String::as_str)
+    };
+    stdout_reply(value_of("--harness"), value_of("--event"), None)
+}
+
 fn stdout_reply(
     explicit_harness: Option<&str>,
     explicit_event: Option<&str>,
