@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEDUP_WINDOW: Duration = Duration::from_millis(100);
+const WORKING_EXPIRY: Duration = Duration::from_secs(30);
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -76,6 +77,22 @@ pub const KINDS: [&str; 10] = [
 ];
 
 impl Signals {
+    // The phase the hooks vouch for, or None when the screen decides. A turn cut short sends no
+    // turn_end, so a working phase with a quiet screen and no event for a while has expired.
+    pub fn trusted_phase(&self, screen_quiet: bool) -> Option<HookPhase> {
+        if !self.hooks_live || self.phase == HookPhase::Unknown {
+            return None;
+        }
+        let silent = self
+            .last_event_at
+            .is_none_or(|at| at.elapsed() >= WORKING_EXPIRY);
+        let expired = self.phase == HookPhase::Working
+            && self.subagents_active == 0
+            && screen_quiet
+            && silent;
+        (!expired).then_some(self.phase)
+    }
+
     fn next(&mut self) -> u64 {
         self.seq += 1;
         self.seq
@@ -372,5 +389,28 @@ mod tests {
         s.hook("turn_end", Some("final".into()), None, None);
         assert_eq!(s.phase, HookPhase::Idle);
         assert_eq!(ended(&s, base), Some(("hook", "final".into(), None)));
+    }
+
+    #[test]
+    fn a_working_phase_expires_once_the_screen_is_quiet_and_hooks_went_silent() {
+        let mut s = Signals::default();
+        assert_eq!(s.trusted_phase(true), None);
+        s.hook("turn_start", None, None, None);
+        assert_eq!(s.trusted_phase(true), Some(HookPhase::Working));
+
+        s.last_event_at = Instant::now().checked_sub(WORKING_EXPIRY);
+        assert_eq!(s.trusted_phase(false), Some(HookPhase::Working));
+        assert_eq!(s.trusted_phase(true), None);
+
+        s.subagents_active = 1;
+        assert_eq!(s.trusted_phase(true), Some(HookPhase::Working));
+    }
+
+    #[test]
+    fn a_waiting_phase_never_expires() {
+        let mut s = Signals::default();
+        s.hook("permission", Some("Bash".into()), None, None);
+        s.last_event_at = Instant::now().checked_sub(WORKING_EXPIRY);
+        assert_eq!(s.trusted_phase(true), Some(HookPhase::Waiting));
     }
 }

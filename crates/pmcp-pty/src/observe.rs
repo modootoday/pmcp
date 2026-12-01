@@ -2,7 +2,7 @@ use crate::dialog::parse_dialog;
 use crate::driver_claude;
 use crate::profile::{Profile, ScreenMatch};
 use crate::session::Session;
-use crate::signals::{HookPhase, Shared, Signals};
+use crate::signals::{Shared, Signals};
 use crate::term::Term;
 use crate::transcript::clean;
 use crate::version::drift;
@@ -56,8 +56,7 @@ pub fn snapshot_with_signals(s: &Session, t: &mut Term, signals: Option<&Signals
     // Quiet with no input box yet is not idle: a turn waits for the box instead of refusing.
     let ready = !s.profile.composer_missing(&matched);
     let quiet = idle_ms >= s.profile.idle_ms && matched.busy.is_none() && ready;
-    let hooks_live = signals.is_some_and(|sig| sig.hooks_live);
-    let hook_phase = signals.map(|sig| sig.phase).unwrap_or(HookPhase::Unknown);
+    let hook_phase = signals.and_then(|sig| sig.trusted_phase(quiet));
     let active_tool = signals.and_then(|sig| sig.active_tool.clone());
     let waiting_reason = signals.and_then(|sig| sig.waiting_reason.clone());
     let subagents_active = signals.map_or(0, |sig| sig.subagents_active);
@@ -68,11 +67,11 @@ pub fn snapshot_with_signals(s: &Session, t: &mut Term, signals: Option<&Signals
         ("authenticating", "screen")
     } else if matched.dialog.as_deref().is_some_and(is_bootstrap_dialog) {
         ("dialog", "screen")
-    } else if hooks_live && hook_phase != HookPhase::Unknown {
+    } else if let Some(phase) = hook_phase {
         if matched.dialog.is_some() {
             ("dialog", "hook+screen")
         } else {
-            (hook_phase.status().unwrap_or("busy"), "hook")
+            (phase.status().unwrap_or("busy"), "hook")
         }
     } else if matched.dialog.is_some() {
         ("dialog", "screen")
@@ -123,6 +122,7 @@ pub fn observe_with_signals(
     let mut t = s.settle();
     let guard = signals.map(|shared| shared.lock().unwrap_or_else(|e| e.into_inner()));
     let snap = snapshot_with_signals(s, &mut t, guard.as_deref());
+    let hooks_live = guard.as_deref().is_some_and(|sig| sig.hooks_live);
     drop(guard);
     let rows = t.rows();
     let dialog = match &snap.matched.dialog {
@@ -136,7 +136,6 @@ pub fn observe_with_signals(
         Some(got) => drift(s.profile.version.as_deref(), Some(got)),
         None => None,
     };
-    let hooks_live = signals.is_some_and(|sig| sig.hooks_live);
     json!({
         "ok": true, "id": s.id, "name": s.name, "cwd": s.cwd, "status": snap.status,
         "state_source": snap.state_source, "hooks_live": hooks_live,

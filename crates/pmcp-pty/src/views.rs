@@ -30,9 +30,10 @@ pub fn state_with_signals(s: &Session, signals: Option<&Shared>) -> Value {
         Some(_) => None,
         None => m.input_empty,
     };
+    let screen_quiet = idle_ms >= s.profile.idle_ms && m.busy.is_none();
     let hook_phase = signals.and_then(|shared| {
         let sig = shared.lock().unwrap_or_else(|e| e.into_inner());
-        (sig.hooks_live && sig.phase != HookPhase::Unknown).then_some(sig.phase)
+        sig.trusted_phase(screen_quiet)
     });
     let (idle, state_source) = match hook_phase {
         Some(phase) => (phase == HookPhase::Idle && m.dialog.is_none(), "hook"),
