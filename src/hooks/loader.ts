@@ -29,7 +29,7 @@ const root = join(import.meta.dirname, "../..");
 // [hooks.failure] passes. policy.json is read unverified (the body does the check), which is
 // why the bundle files are ones a session may not write.
 const REPAIR =
-  /^(?:(?:[\w.~-]*\/)*pmcp|npx (?:-y )?(?:@modootoday\/)?pmcp|bunx pmcp) project(?: --check)?$/u;
+  /^(?:(?:[\w.~-]*\/)*pmcp|npx (?:-y )?@modootoday\/pmcp|bunx @modootoday\/pmcp) project(?: --check)?$/u;
 
 interface Call {
   tool: string[];
