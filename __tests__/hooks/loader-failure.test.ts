@@ -113,11 +113,24 @@ describe.each(Object.keys(BREAK))("a hook body that is %s", (how) => {
       "pmcp project --check",
       "npx -y @modootoday/pmcp project",
       "node_modules/.bin/pmcp project",
+      "./node_modules/.bin/pmcp project --check",
+      `${desk}/node_modules/.bin/pmcp project`,
     ])
       expect(
         call(desk, "before_tool", "Bash", { command }).status,
         command,
       ).toBe(0);
+    // A program that merely ends in /pmcp is not the installed one.
+    for (const command of [
+      "/tmp/x/pmcp project",
+      "./pmcp project",
+      "../node_modules/.bin/pmcp project",
+      `${main}/node_modules/.bin/pmcp project`,
+    ])
+      expect(
+        call(desk, "before_tool", "Bash", { command }).status,
+        command,
+      ).toBe(2);
     // The unscoped package on npm is another program; the string is built so no file names it.
     for (const runner of ["npx -y", "npx", "bunx"])
       expect(

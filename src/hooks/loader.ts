@@ -25,11 +25,11 @@ if (process.env["PMCP_HOOK_COMPILE_CACHE"] !== "off") {
 const BODY = new URL("./hook-body.mjs", import.meta.url).href;
 const root = join(import.meta.dirname, "../..");
 
-// What a loader without its body can still do for a tool call: the repair, and what
-// [hooks.failure] passes. policy.json is read unverified (the body does the check), which is
-// why the bundle files are ones a session may not write.
+// The repair (pmcp on PATH, this project's node_modules/.bin/pmcp, the scoped package) and what
+// [hooks.failure] passes. policy.json is read unverified (the body checks it), which is why
+// the bundle files are ones a session may not write.
 const REPAIR =
-  /^(?:(?:[\w.~-]*\/)*pmcp|npx (?:-y )?@modootoday\/pmcp|bunx @modootoday\/pmcp) project(?: --check)?$/u;
+  /^(?:pmcp|(?:\.\/)?node_modules\/\.bin\/pmcp|npx (?:-y )?@modootoday\/pmcp|bunx @modootoday\/pmcp) project(?: --check)?$/u;
 
 interface Call {
   tool: string[];
@@ -105,7 +105,8 @@ function judgeBy(
   const name = String(pick(payload, call.tool));
   if (call.shell.includes(name)) {
     const command = pick(payload, call.command);
-    return typeof command === "string" && REPAIR.test(command.trim())
+    return typeof command === "string" &&
+      REPAIR.test(command.trim().replace(`${root}/`, "./"))
       ? "repair"
       : null;
   }
