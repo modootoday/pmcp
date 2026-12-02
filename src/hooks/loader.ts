@@ -4,9 +4,10 @@
 // Builtins come from getBuiltinModule because an ESM import builds a facade over each module.
 const { enableCompileCache } = process.getBuiltinModule("node:module");
 const { homedir } = process.getBuiltinModule("node:os");
-const { join, resolve, relative, isAbsolute } =
+const { join, resolve, relative, isAbsolute, dirname, basename } =
   process.getBuiltinModule("node:path");
-const { readFileSync, statSync } = process.getBuiltinModule("node:fs");
+const { readFileSync, realpathSync, statSync } =
+  process.getBuiltinModule("node:fs");
 
 function cacheDirectory(): string {
   const base = process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache");
@@ -56,6 +57,31 @@ function inside(path: string, base: string): boolean {
   return rest !== ".." && !rest.startsWith("../") && !isAbsolute(rest);
 }
 
+// An edit never reaches what restores the hook or what the repair runs: the bundle, its lock,
+// the config holding [hooks.failure], dependencies, a program named pmcp and git's own files.
+const GUARDED =
+  /(?:^|\/)(?:node_modules|\.git|\.agents\/pmcp-hooks)(?:\/|$)|(?:^|\/)(?:pmcp|pmcp\.lock|pmcp\.toml)$/u;
+
+// The path with symlinks resolved as far as it exists.
+function real(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return join(real(dirname(path)), basename(path));
+  }
+}
+
+// Both as written and with symlinks followed, the path is in the desk and not a guarded one.
+function editable(path: string, base: string): boolean {
+  const where = resolve(base, path);
+  return [
+    [where, root],
+    [real(where), real(root)],
+  ].every(
+    ([one, to]) => inside(one!, to!) && !GUARDED.test(relative(to!, one!)),
+  );
+}
+
 // "repair", "read" or "edit" when the call goes through, otherwise a reason it does not.
 function judge(runtime: string): string | null {
   const payload = JSON.parse(readFileSync(0, "utf8")) as unknown;
@@ -65,10 +91,24 @@ function judge(runtime: string): string | null {
     failure?: { pass?: string[] };
     failureCalls?: Record<string, Call>;
   };
-  const call = policy.failureCalls?.[runtime];
-  if (!call) return null;
+  const table = policy.failureCalls ?? {};
+  // A runtime can call through another one's projection: its own descriptor goes first and the
+  // first one that knows the tool decides.
+  const calls = [table[runtime], ...Object.values(table)].filter(Boolean);
+  for (const call of calls as Call[]) {
+    const verdict = judgeBy(call, payload, policy.failure?.pass ?? []);
+    if (verdict !== undefined) return verdict;
+  }
+  return null;
+}
+
+// undefined when the descriptor does not know the tool.
+function judgeBy(
+  call: Call,
+  payload: unknown,
+  pass: readonly string[],
+): string | null | undefined {
   const name = String(pick(payload, call.tool));
-  const pass = policy.failure?.pass ?? [];
   if (call.shell.includes(name)) {
     const command = pick(payload, call.command);
     return typeof command === "string" && REPAIR.test(command.trim())
@@ -76,8 +116,8 @@ function judge(runtime: string): string | null {
       : null;
   }
   if (call.read.includes(name)) return pass.includes("read") ? "read" : null;
-  if (!call.edit.includes(name) || !pass.includes("edit-own-worktree"))
-    return null;
+  if (!call.edit.includes(name)) return undefined;
+  if (!pass.includes("edit-own-worktree")) return null;
   const named = call.paths.flatMap((key) => {
     const value = pick(payload, [key]);
     return typeof value === "string" ? [value] : [];
@@ -85,7 +125,7 @@ function judge(runtime: string): string | null {
   const patch = call.patch ? pick(payload, call.patch) : undefined;
   if (typeof patch === "string")
     for (const line of patch.matchAll(
-      /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gmu,
+      /^\*\*\* (?:(?:Update|Add|Delete) File|Move to): (.+)$/gmu,
     ))
       named.push(line[1]!);
   const cwd = pick(payload, call.cwd);
@@ -99,7 +139,7 @@ function judge(runtime: string): string | null {
   }
   return linked &&
     named.length > 0 &&
-    named.every((path) => inside(resolve(base, path), root))
+    named.every((path) => editable(path, base))
     ? "edit"
     : null;
 }

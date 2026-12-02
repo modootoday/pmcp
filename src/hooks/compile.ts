@@ -113,9 +113,13 @@ export function compileHooks(
       ? { emergencyOffFile: table.emergencyOffFile }
       : {}),
     ...(table.failure ? { failure: table.failure } : {}),
-    // Always, so a loader whose body is gone can still let the repair through.
+    // Every runtime, always: a loader whose body is gone must still find the repair in a call
+    // that came through another runtime's projection.
     failureCalls: Object.fromEntries(
-      table.targets.map((id) => [id, RUNTIMES[id].failureCall]),
+      Object.entries(RUNTIMES).map(([id, runtime]) => [
+        id,
+        runtime.failureCall,
+      ]),
     ),
     ...(sessions.stateDir ? { stateDir: sessions.stateDir } : {}),
     ...(table.errorLog ? { logFile: table.errorLog } : {}),
