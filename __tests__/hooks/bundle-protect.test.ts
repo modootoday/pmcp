@@ -222,6 +222,7 @@ describe("what writes through a reader, or over a directory above the bundle", (
 describe("git lines that name a checkout holding the bundle", () => {
   it.each([
     "git -C MAIN checkout -- pmcp.lock",
+    "git -C MAIN checkout -- .",
     "git -C .. -C main checkout -- pmcp.lock",
     "cd /tmp && git --git-dir MAIN/.git --work-tree MAIN checkout HEAD -- .agents/pmcp-hooks pmcp.lock",
     "git --work-tree=. -C MAIN checkout HEAD -- pmcp.lock",
