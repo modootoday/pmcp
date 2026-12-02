@@ -1,6 +1,13 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 
 import {
   HOOK_BODY_FILE,
@@ -17,11 +24,11 @@ import type {
 } from "../contract.js";
 import { checkoutOf } from "../../sessions/checkout.js";
 import { gitCall, readScript } from "../shell/classify.js";
+import { SHELLS } from "../shell/vocabulary.js";
 
-// A session that could rewrite the files that judge it could switch every guard off; only
-// `pmcp project`, which names none of them on its command line, writes them. The decision is
-// what a command can touch, not how it is spelled: a path that resolves (symlinks followed) to
-// a bundle file or to the bundle directory, with any program that does not only read it.
+// Only `pmcp project` may write the files that judge a session, or it could switch the guards
+// off. The decision is what a command can touch, not how it is spelled: a path that resolves
+// (symlinks followed) to a bundle file or directory, given to a program that does not only read.
 const REASON =
   "The hook bundle and pmcp.lock are written by pmcp project; a session may not change or remove them.";
 const FILES = [HOOK_BODY_FILE, HOOK_FILE, POLICY_FILE, LOCK_FILE];
@@ -33,6 +40,8 @@ const SPELLINGS = [
   "hook-body.mjs",
 ];
 const MAX_SCRIPT = 256 * 1024;
+// How deep a script that runs another script is followed.
+const MAX_NESTING = 3;
 
 // Programs that only read what they are given (their redirects are still judged).
 const READERS = new Set([
@@ -113,16 +122,17 @@ const GIT_WRITERS = new Set([
   "switch",
   "checkout-index",
 ]);
-const FIND_WRITERS = new Set([
-  "-delete",
-  "-exec",
-  "-execdir",
-  "-ok",
-  "-okdir",
-  "-fprint",
-  "-fprintf",
-  "-fls",
-]);
+const FIND_WRITERS = new Set(["-delete", "-fprint", "-fprintf", "-fls"]);
+// What find runs is judged by the program it runs.
+const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+
+function findWrites(argv: readonly string[]): boolean {
+  return argv.some(
+    (word, at) =>
+      FIND_WRITERS.has(word) ||
+      (FIND_RUNS.has(word) && !READERS.has(basename(argv[at + 1] ?? ""))),
+  );
+}
 
 interface Guarded {
   readonly files: Set<string>;
@@ -317,27 +327,128 @@ function copying(
       : step.argv[targetFlag + 1];
   }
   const words = operands(step.argv).filter((word) => word !== target);
-  if (program === "ln")
-    return words.some((word) => hits(word, dir, set, false));
+  // A link to a directory above the bundle lets a later word of the same command reach it.
+  if (program === "ln") return words.some((word) => hits(word, dir, set, true));
   const destination = target ?? words.at(-1);
   const sources = target === undefined ? words.slice(0, -1) : words;
-  if (program === "mv" && sources.some((word) => hits(word, dir, set, false)))
+  // Moving a directory that holds the bundle takes it away.
+  if (program === "mv" && sources.some((word) => hits(word, dir, set, true)))
     return true;
   if (destination === undefined) return false;
   if (hits(destination, dir, set, false)) return true;
+  if (sources.some((word) => lands(word, destination, step.argv, dir, set)))
+    return true;
   // Into a directory, the copy takes each source's name; that may be a bundle file's.
   return sources.some((word) =>
     hits(join(destination, basename(word)), dir, set, false),
   );
 }
 
-function touchesBundle(step: ShellStep, cwd: string, set: Guarded): boolean {
+// A copy onto a directory above the bundle overwrites it when the source tree holds the same
+// relative path, or, for rsync --delete, when the source lacks it.
+function lands(
+  source: string,
+  destination: string,
+  argv: readonly string[],
+  dir: string,
+  set: Guarded,
+): boolean {
+  if (!hits(destination, dir, set, true)) return false;
+  if (argv.some((word) => word.startsWith("--delete"))) return true;
+  const from = expandPath(dir, source);
+  const whole =
+    /\/\.?$/u.test(source) ||
+    argv.some((word) => /^-[A-Za-z]*T|^--no-target-directory/u.test(word));
+  const to = expandPath(dir, destination);
+  for (const base of new Set([to, real(to)])) {
+    const into = whole ? base : join(base, basename(from));
+    for (const target of [...set.files, ...set.dirs]) {
+      const rest = relative(into, target);
+      if (rest && !rest.startsWith("..") && !isAbsolute(rest))
+        if (exists(join(from, rest))) return true;
+    }
+  }
+  return false;
+}
+
+// The file a step runs as a shell script: `bash x.sh`, `source x.sh`, `. x.sh` or `./x.sh`.
+function scriptOf(step: ShellStep, dir: string): string | undefined {
+  const first = step.argv[0] ?? "";
+  const name = basename(first);
+  if (SHELLS.has(name) || name === "source" || name === ".")
+    return operands(step.argv)
+      .map((word) => expandPath(dir, word))
+      .find((path) => exists(path));
+  return first.includes("/") ? expandPath(dir, first) : undefined;
+}
+
+// A script file is read as a -c body is. One that is missing, too large or unreadable is not
+// judged: it either fails to run or cannot be shown to the parser.
+function runsBundleWriter(
+  step: ShellStep,
+  dir: string,
+  set: Guarded,
+  depth: number,
+): boolean {
+  const path = scriptOf(step, dir);
+  if (path === undefined || depth >= MAX_NESTING) return false;
+  let text: string;
+  try {
+    const info = statSync(path);
+    if (!info.isFile() || info.size > MAX_SCRIPT) return false;
+    text = readFileSync(path, "utf8");
+  } catch {
+    return false;
+  }
+  if (text.includes("\0")) return false;
+  // A script for another language is judged by what it spells, as an interpreter's code is.
+  const bang = text.startsWith("#!") ? text.split("\n")[0]!.split(/\s+/u) : [];
+  if (bang.some((word) => INTERPRETERS.has(basename(word))))
+    return spells(text);
+  const read = readScript(text);
+  if ("error" in read) return spells(text);
+  return judge(read, dir, set, depth + 1);
+}
+
+function touchesBundle(
+  step: ShellStep,
+  cwd: string,
+  set: Guarded,
+  depth: number,
+): boolean {
   const dir = resolve(cwd, step.dir);
   const program = basename(step.argv[0] ?? "");
   const argv = step.argv;
   if (program === "" || program === "pmcp") return false;
+  if (runsBundleWriter(step, dir, set, depth)) return true;
+  if (program === "dd")
+    return argv.some(
+      (word) => word.startsWith("of=") && hits(word.slice(3), dir, set, false),
+    );
+  if (program === "xxd" && argv.some((word) => /^-[A-Za-z]*r/u.test(word)))
+    return hits(operands(argv)[1] ?? "", dir, set, false);
+  if (program === "tree") {
+    const at = argv.findIndex((word) => /^-[A-Za-z]*o/u.test(word));
+    return at >= 0 && hits(argv[at + 1] ?? "", dir, set, false);
+  }
+  if (program === "zip")
+    return argv.some((word) => /^-[A-Za-z]*m/u.test(word))
+      ? operands(argv).some((word) => hits(word, dir, set, true))
+      : hits(operands(argv)[0] ?? "", dir, set, false);
   if (program === "git") {
     const sub = gitCall(argv).sub;
+    // Without --hard, reset only moves the index; --staged alone does the same for restore.
+    if (
+      sub === "reset" &&
+      !argv.some((word) => /^--(hard|merge|keep)$/u.test(word))
+    )
+      return false;
+    if (
+      sub === "restore" &&
+      argv.some((word) => word === "--staged" || word === "-S") &&
+      !argv.some((word) => word === "--worktree" || word === "-W")
+    )
+      return false;
     // A patch writes the files its text names, and the command line does not.
     if (sub === "apply" || sub === "am")
       return operands(argv).some((word) => namesInFile(expandPath(dir, word)));
@@ -357,7 +468,7 @@ function touchesBundle(step: ShellStep, cwd: string, set: Guarded): boolean {
     );
   if (program === "find")
     return (
-      argv.some((word) => FIND_WRITERS.has(word)) &&
+      findWrites(argv) &&
       operands(argv).some((word) => hits(word, dir, set, true))
     );
   if (INTERPRETERS.has(program)) return interpreted(program, step, dir, set);
@@ -396,14 +507,23 @@ export function protectBundle(input: HookInput): Decision {
     : readScript(command);
   // A script the parser cannot read may still run its first lines: refuse it when it names one.
   if ("error" in read) return spells(command) ? refuse : {};
+  return judge(read, input.cwd, set, 0) ? refuse : {};
+}
+
+function judge(
+  read: { steps: readonly ShellStep[]; redirects: readonly ShellRedirect[] },
+  cwd: string,
+  set: Guarded,
+  depth: number,
+): boolean {
   const dirs = [
-    resolve(input.cwd),
-    ...new Set(read.steps.map((step) => resolve(input.cwd, step.dir))),
+    resolve(cwd),
+    ...new Set(read.steps.map((step) => resolve(cwd, step.dir))),
   ];
-  if (redirectsInto(read.redirects, dirs, set)) return refuse;
-  for (const step of read.steps) {
-    if (redirectsInto(step.redirects, dirs, set)) return refuse;
-    if (touchesBundle(step, input.cwd, set)) return refuse;
-  }
-  return {};
+  if (redirectsInto(read.redirects, dirs, set)) return true;
+  return read.steps.some(
+    (step) =>
+      redirectsInto(step.redirects, dirs, set) ||
+      touchesBundle(step, cwd, set, depth),
+  );
 }

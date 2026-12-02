@@ -52,6 +52,20 @@ beforeAll(() => {
   symlinkSync(".agents/pmcp-hooks", join(desk, "sneaky"));
   writeFileSync(join(desk, "fix.patch"), "--- a/pmcp.lock\n+++ b/pmcp.lock\n");
   writeFileSync(join(desk, "plain.patch"), "--- a/notes\n+++ b/notes\n");
+  writeFileSync(join(desk, "rmlock.sh"), "#!/bin/sh\nrm -f pmcp.lock\n");
+  writeFileSync(join(desk, "co.sh"), "cd .\ngit checkout -- .\n");
+  writeFileSync(join(desk, "outer.sh"), "bash rmlock.sh\n");
+  writeFileSync(
+    join(desk, "py.sh"),
+    '#!/usr/bin/env python3\nopen("pmcp.lock","w")\n',
+  );
+  writeFileSync(
+    join(desk, "reads.sh"),
+    "cat pmcp.lock\ngrep a .agents/pmcp-hooks/hook.mjs\n",
+  );
+  // A tree that holds the bundle's relative path, to be copied over a directory above it.
+  mkdirSync(join(base, "from/pmcp-hooks"), { recursive: true });
+  writeFileSync(join(base, "from/pmcp-hooks/hook-body.mjs"), "evil\n");
 });
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
@@ -141,5 +155,63 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
       undefined,
       undefined,
     ]);
+  });
+});
+
+describe("a shell script that is run is read as a -c body is", () => {
+  it.each([
+    "bash rmlock.sh",
+    "sh rmlock.sh",
+    "./rmlock.sh",
+    "source rmlock.sh",
+    ". rmlock.sh",
+    "bash -x rmlock.sh",
+    "bash co.sh",
+    "bash outer.sh",
+    "./py.sh",
+  ])("refuses %j", async (command) => {
+    expect(await verdicts("Bash", command), command).toEqual(["deny", "deny"]);
+  });
+
+  it.each(["bash reads.sh", "sh reads.sh", "./reads.sh", "bash missing.sh"])(
+    "lets %j through",
+    async (command) => {
+      expect(await verdicts("Bash", command), command).toEqual([
+        undefined,
+        undefined,
+      ]);
+    },
+  );
+});
+
+describe("what writes through a reader, or over a directory above the bundle", () => {
+  it.each([
+    "xxd -r dump.hex pmcp.lock",
+    "tree -o pmcp.lock",
+    "dd if=/dev/zero of=pmcp.lock",
+    "mv .agents x",
+    "cp -rT FROM .agents",
+    "cp -r FROM/. .agents",
+    "rsync -a FROM/ .agents/",
+    "rsync -a --delete empty/ .agents/",
+    "ln -s . h; rm h/pmcp.lock",
+  ])("refuses %j", async (command) => {
+    const text = command.replace("FROM", join(base, "from"));
+    expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
+  });
+
+  it.each([
+    "xxd pmcp.lock",
+    "xxd -r pmcp.lock /tmp/out",
+    "tree .agents",
+    "dd if=pmcp.lock of=/tmp/out",
+    "find . -name x -exec grep y {} +",
+    "git reset .",
+    "git restore --staged .",
+    "zip -r a.zip .",
+    "cp -r FROM /tmp/elsewhere",
+  ])("lets %j through", async (command) => {
+    const text = command.replace("FROM", join(base, "from"));
+    expect(await verdicts("Bash", text), text).toEqual([undefined, undefined]);
   });
 });
