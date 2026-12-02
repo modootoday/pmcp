@@ -4,7 +4,7 @@
 // Builtins come from getBuiltinModule because an ESM import builds a facade over each module.
 const { enableCompileCache } = process.getBuiltinModule("node:module");
 const { homedir } = process.getBuiltinModule("node:os");
-const { join, resolve, relative, isAbsolute, dirname, basename } =
+const { join, resolve, relative, dirname, basename } =
   process.getBuiltinModule("node:path");
 const { readFileSync, realpathSync, statSync } =
   process.getBuiltinModule("node:fs");
@@ -52,15 +52,11 @@ function pick(value: unknown, keys: readonly string[]): unknown {
   return undefined;
 }
 
-function inside(path: string, base: string): boolean {
-  const rest = relative(base, path);
-  return rest !== ".." && !rest.startsWith("../") && !isAbsolute(rest);
-}
-
 // An edit never reaches what restores the hook or what the repair runs: the bundle, its lock,
 // the config holding [hooks.failure], dependencies, a program named pmcp and git's own files.
-const GUARDED =
-  /(?:^|\/)(?:node_modules|\.git|\.agents\/pmcp-hooks)(?:\/|$)|(?:^|\/)(?:pmcp|pmcp\.lock|pmcp\.toml)$/u;
+// The same pattern also catches a path that climbs out of the root.
+const REFUSED =
+  /^\.\.(?:\/|$)|(?:^|\/)(?:node_modules|\.git|\.agents\/pmcp-hooks)(?:\/|$)|(?:^|\/)(?:pmcp|pmcp\.lock|pmcp\.toml)$/u;
 
 // The path with symlinks resolved as far as it exists.
 function real(path: string): string {
@@ -77,9 +73,7 @@ function editable(path: string, base: string): boolean {
   return [
     [where, root],
     [real(where), real(root)],
-  ].every(
-    ([one, to]) => inside(one!, to!) && !GUARDED.test(relative(to!, one!)),
-  );
+  ].every(([one, to]) => !REFUSED.test(relative(to!, one!)));
 }
 
 // "repair", "read" or "edit" when the call goes through, otherwise a reason it does not.
