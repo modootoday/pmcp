@@ -12,8 +12,9 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { gitProbe } from "../../src/hooks/policies/git-probe.js";
 import { RUNTIMES } from "../../src/hooks/runtimes/index.js";
-import { compiled, decide, fixture } from "./helpers.js";
+import { compiled, decide, fixture, guard } from "./helpers.js";
 
 // A real repository with a linked worktree, as a desk is: the bundle a session loads is the
 // desk's own, and the main checkout's is shared by every desk.
@@ -213,5 +214,36 @@ describe("what writes through a reader, or over a directory above the bundle", (
   ])("lets %j through", async (command) => {
     const text = command.replace("FROM", join(base, "from"));
     expect(await verdicts("Bash", text), text).toEqual([undefined, undefined]);
+  });
+});
+
+// The guard does not resolve git's own path rules: a -C, --work-tree or --git-dir value is
+// an operand, so a line that names the bundle's checkout anywhere is refused.
+describe("git lines that name a checkout holding the bundle", () => {
+  it.each([
+    "git -C MAIN checkout -- pmcp.lock",
+    "git -C .. -C main checkout -- pmcp.lock",
+    "cd /tmp && git --git-dir MAIN/.git --work-tree MAIN checkout HEAD -- .agents/pmcp-hooks pmcp.lock",
+    "git --work-tree=. -C MAIN checkout HEAD -- pmcp.lock",
+    "cd src && GIT_WORK_TREE=.. git checkout HEAD -- ../pmcp.lock",
+  ])("refuses %j", async (command) => {
+    const text = command.replaceAll("MAIN", main);
+    expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
+  });
+
+  // Two guards refuse the line; the one that knows why is the one that is heard.
+  it("shows git.discard_work's reason, not the bundle's, when both refuse", async () => {
+    const text = `git -C ${main} reset --hard`;
+    const policy = compiled([guard("git.discard_work", "graded")]);
+    for (const root of [main, desk]) {
+      const out = await decide(input(root, "Bash", text), policy, {
+        git: gitProbe,
+      });
+      expect(out.verdict).toBe("deny");
+      expect(out.reason).toContain("the shared checkout");
+    }
+    const alone = await decide(input(desk, "Bash", text), compiled([]));
+    expect(alone.verdict).toBe("deny");
+    expect(alone.reason).toContain("written by pmcp project");
   });
 });

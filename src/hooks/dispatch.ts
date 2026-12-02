@@ -31,7 +31,8 @@ export async function dispatch(
     ),
   );
   const composed = lower(
-    compose([protect, protectBundle(input), ...decisions]),
+    // The bundle guard comes last: of two denies the first is shown, and a policy knows more.
+    compose([protect, ...decisions, protectBundle(input)]),
     compiled.lowering[input.runtime],
   );
   // A continued Stop is kept silent, so held context waits for the next event instead.
