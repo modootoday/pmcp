@@ -204,7 +204,9 @@ describe("pmcp sessions send, inbox, ack and reply", () => {
     const historyText = (
       await run("sessions", "inbox", "--history", "--by", "kit")
     ).output;
-    expect(historyText).toContain(`${m1.id} [read] from operator`);
+    expect(historyText).toMatch(
+      new RegExp(`${m1.id} \\[read \\S+Z\\] from operator`, "u"),
+    );
     expect(historyText).toContain(`${m3.id} [unread] from operator`);
     expect(historyText).not.toContain(m2.id);
 
@@ -392,4 +394,87 @@ describe("pmcp sessions send, inbox, ack and reply", () => {
       Array(24).fill("sent"),
     );
   }, 60_000);
+});
+
+describe("mail a recipient already read", () => {
+  const RECIPIENT = "01bbbbbb-claude-0002";
+
+  async function readByRecipient(t: TestContext) {
+    const box = project(t);
+    const sent = JSON.parse(
+      (
+        await box.run(
+          "sessions",
+          "send",
+          "--json",
+          "--by",
+          "kit",
+          "--to",
+          `session:${RECIPIENT}`,
+          "the reply",
+        )
+      ).output,
+    ).data;
+    await box.run("sessions", "ack", "--session", RECIPIENT, sent.id);
+    return { ...box, id: sent.id as string };
+  }
+
+  it("leaves a pointer to it in the plain inbox", async (t) => {
+    const { run } = await readByRecipient(t);
+    const { output } = await run("sessions", "inbox", "--session", RECIPIENT);
+    expect(output).toContain("no messages");
+    expect(output).toContain(
+      "1 read in the last 24h: pmcp sessions inbox --history",
+    );
+  });
+
+  it("tells the recipient when it read it", async (t) => {
+    const { run, id } = await readByRecipient(t);
+    const { output } = await run(
+      "sessions",
+      "inbox",
+      "--session",
+      RECIPIENT,
+      "--history",
+    );
+    expect(output).toMatch(
+      new RegExp(`${id} \\[read \\d{4}-\\d{2}-\\d{2}T`, "u"),
+    );
+  });
+
+  it("shows the sender who received and who read it", async (t) => {
+    const { run, id } = await readByRecipient(t);
+    const { output } = await run("sessions", "inbox", "--by", "kit", "--sent");
+    expect(output).toContain(id);
+    expect(output).toMatch(
+      new RegExp(`${RECIPIENT.slice(0, 8)} acked \\d{4}-\\d{2}-\\d{2}T`, "u"),
+    );
+    const rows = JSON.parse(
+      (await run("sessions", "inbox", "--by", "kit", "--sent", "--json"))
+        .output,
+    ).data;
+    expect(rows[0].receipts).toEqual([
+      expect.objectContaining({ key: RECIPIENT, ackedAt: expect.any(String) }),
+    ]);
+  });
+
+  it("says a message nobody has received yet is pending", async (t) => {
+    const { run } = project(t);
+    await run("sessions", "send", "--by", "kit", "--to", "alias:far", "hi");
+    const { output } = await run("sessions", "inbox", "--by", "kit", "--sent");
+    expect(output).toContain("receipts: none yet");
+  });
+
+  it("names the session that acknowledged in the audit", async (t) => {
+    const { state, id } = await readByRecipient(t);
+    const lines = readFileSync(join(state, "messages.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines.find((line) => line.event === "acked")).toMatchObject({
+      id,
+      by: RECIPIENT,
+      session: RECIPIENT,
+    });
+  });
 });

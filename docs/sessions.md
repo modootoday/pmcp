@@ -59,6 +59,14 @@ a private pmcp-pty Codex queue. Address it by desk path to keep the same destina
 across a runtime switch. This mailbox is for sessions of one repository; the [local mailbox](mailbox.md)
 serves actors with their own credentials.
 
+A message stays in `pmcp sessions inbox` until the recipient runs `pmcp sessions ack <id>`;
+a delivery to the session's context does not acknowledge it. Once acknowledged it leaves the
+plain inbox, which then ends with a count of what was read in the last 24 hours and points
+to `--history`. `pmcp sessions inbox --sent` shows the sender, under each message, which
+inbox keys it was delivered to and which acknowledged it, with the time of each. A session
+working inside a submodule of its linked worktree still receives mail for that worktree's
+alias and shares its acknowledgements.
+
 ## Switch providers in a managed history session
 
 Import a local transcript once, then use the session ID printed by import. Each

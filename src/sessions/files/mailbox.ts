@@ -21,6 +21,7 @@ import type {
   Recipient,
 } from "../types.js";
 import { readJson } from "./json.js";
+import { markerTime, receiptsOf } from "./receipts.js";
 
 const ID = /^\d{13}-[0-9a-f]{8}$/u;
 const SAFE_KEY = /^@?[\w.-]+$/u;
@@ -244,11 +245,25 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
     },
     acked,
     ackedFor,
-    ack(key, ids) {
+    ack(key, ids, session) {
       const done = ids.filter((id) => get(id) !== null);
       for (const id of done)
-        if (touch(marker(key, id, "ack"))) audit("acked", { id, by: key });
+        if (touch(marker(key, id, "ack")))
+          audit("acked", { id, by: key, ...(session ? { session } : {}) });
       return done;
+    },
+    receipts: (id) => (ID.test(id) ? receiptsOf(inbox, id) : []),
+    readSince(recipient, since, now = Date.now()) {
+      const deskKey = ackKeyOf(recipient);
+      const readAt = (id: string) =>
+        markerTime(marker(recipient.key, id, "ack")) ??
+        markerTime(marker(deskKey, id, "ack"));
+      return live(now).filter(
+        (message) =>
+          addressedTo(message, recipient) &&
+          !sentBy(message, recipient) &&
+          (readAt(message.id) ?? -1) >= since,
+      );
     },
     withdraw(match) {
       const gone = all().filter(match);

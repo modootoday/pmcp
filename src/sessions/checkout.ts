@@ -5,7 +5,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 
 // Read git files directly so common hooks do not pay subprocess startup cost.
 export interface Checkout {
@@ -62,6 +62,19 @@ export function checkoutOf(path: string): Checkout | null {
     if (parent === dir) return null;
     dir = parent;
   }
+}
+
+// A submodule's git dir lives under its superproject's modules/; a session inside one still
+// works in the superproject's checkout.
+export function outerCheckoutOf(path: string): Checkout | null {
+  let checkout = checkoutOf(path);
+  while (checkout) {
+    const parent = checkoutOf(dirname(checkout.root));
+    const modules = parent ? join(parent.gitDir, "modules") + sep : "";
+    if (!parent || !checkout.gitDir.startsWith(modules)) return checkout;
+    checkout = parent;
+  }
+  return null;
 }
 
 export function gitCommonDir(root: string): string | null {

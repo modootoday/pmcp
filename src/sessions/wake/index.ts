@@ -1,4 +1,9 @@
-import { addressedTo, inboxKey, sentBy } from "../mailbox/select.js";
+import {
+  addressedTo,
+  inboxKey,
+  mailWorktree,
+  sentBy,
+} from "../mailbox/select.js";
 import type { LiveRecord, Message, SessionStore } from "../types.js";
 import { ptyRef } from "./pty-ref.js";
 import type { Transport, WakeEnv, WakeResult } from "./types.js";
@@ -22,7 +27,7 @@ function recipientOf(record: LiveRecord) {
     session: record.session,
     ...(record.alias ? { alias: record.alias } : {}),
     roles,
-    ...(record.worktree ? { worktree: record.worktree } : {}),
+    ...(record.worktree ? { worktree: mailWorktree(record.worktree) } : {}),
     ...(record.startedAt ? { since: record.startedAt } : {}),
   };
 }

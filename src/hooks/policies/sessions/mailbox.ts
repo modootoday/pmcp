@@ -1,5 +1,5 @@
 import { noticeOf } from "../../../sessions/mailbox/format.js";
-import { inboxKey } from "../../../sessions/mailbox/select.js";
+import { inboxKey, mailWorktree } from "../../../sessions/mailbox/select.js";
 import { pmcpCommand } from "../../../sessions/projector-cli.js";
 import { ptyRef } from "../../../sessions/wake/pty-ref.js";
 import type { Recipient } from "../../../sessions/types.js";
@@ -46,7 +46,7 @@ function recipientOf(
     session,
     ...(record?.alias ? { alias: record.alias } : {}),
     roles,
-    worktree: record?.worktree || input.cwd,
+    worktree: mailWorktree(record?.worktree || input.cwd),
     // The registry records a session at its start, so earlier broadcasts are not its news.
     ...(record?.startedAt ? { since: record.startedAt } : {}),
   };

@@ -14,6 +14,7 @@ import {
   addressedTo,
   deskAlias,
   inboxKey,
+  mailWorktree,
   normalizeSelector,
   sentBy,
 } from "../mailbox/select.js";
@@ -26,6 +27,7 @@ import type {
   SessionStore,
 } from "../types.js";
 import { wakeRecipients } from "../wake/index.js";
+import { READ_WINDOW_MS, readHint, receiptLine } from "./mailbox-receipts.js";
 import { storeFrom } from "./verbs.js";
 
 const OPERATOR = "operator";
@@ -87,7 +89,7 @@ function caller(context: CommandContext, store: SessionStore): Recipient {
     ...(session ? { session } : {}),
     ...(alias ? { alias } : {}),
     roles,
-    ...(record?.worktree ? { worktree: record.worktree } : {}),
+    ...(record?.worktree ? { worktree: mailWorktree(record.worktree) } : {}),
     ...(record?.startedAt ? { since: record.startedAt } : {}),
   };
 }
@@ -272,11 +274,18 @@ export function inbox(context: CommandContext): number {
   } else messages = store.mailbox.inbox(me);
 
   if (limit !== undefined) messages = messages.slice(-limit);
+  const myKeys = [me.key, ackKeyOf(me)];
   const rows = messages.map((message) => {
     const { ackedBy: _ackedBy, ...rest } = message as ArchivedMessage;
+    const receipts = store.mailbox.receipts(message.id);
+    const readAt = receipts.find(
+      (receipt) => myKeys.includes(receipt.key) && receipt.ackedAt,
+    )?.ackedAt;
     return {
       ...rest,
       acked: store.mailbox.ackedFor(me, message.id, message),
+      ...(readAt ? { readAt } : {}),
+      ...(sentOnly ? { receipts } : {}),
     };
   });
   if (context.args.flags.has("json")) {
@@ -284,11 +293,16 @@ export function inbox(context: CommandContext): number {
     return 0;
   }
   if (rows.length === 0) context.ui.results.line("no messages");
+  const plain = modes === 0;
+  const hint = plain
+    ? readHint(store.mailbox.readSince(me, Date.now() - READ_WINDOW_MS).length)
+    : undefined;
   const showState = history || all || threadId !== undefined;
   for (const row of rows) {
     const isArchived = "archivedAt" in row && Boolean(row.archivedAt);
+    const read = row.readAt ? `read ${row.readAt}` : "read";
     const state = showState
-      ? ` [${row.acked ? "read" : "unread"}${isArchived ? ", archived" : ""}]`
+      ? ` [${row.acked ? read : "unread"}${isArchived ? ", archived" : ""}]`
       : isArchived
         ? " [archived]"
         : "";
@@ -299,7 +313,9 @@ export function inbox(context: CommandContext): number {
     context.ui.results.line(
       `${row.id}${state} from ${sender(row)} to ${row.to.join(", ")}${reply}${subject}${once}: ${row.body}`,
     );
+    if (row.receipts) context.ui.results.line(receiptLine(row.receipts));
   }
+  if (hint) context.ui.results.line(hint);
   return 0;
 }
 
@@ -308,7 +324,8 @@ export function ack(context: CommandContext): number {
   const ids = context.args.positional.slice(1);
   if (ids.length === 0)
     throw new ArgumentError("pmcp sessions ack needs message ids");
-  const done = store.mailbox.ack(ackKeyOf(caller(context, store)), ids);
+  const me = caller(context, store);
+  const done = store.mailbox.ack(ackKeyOf(me), ids, me.session);
   const missing = ids.filter((id) => !done.includes(id));
   print(
     context,

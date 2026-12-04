@@ -129,6 +129,12 @@ export interface Recipient {
   readonly since?: string;
 }
 
+export interface Receipt {
+  readonly key: string;
+  readonly deliveredAt?: string;
+  readonly ackedAt?: string;
+}
+
 export interface MailboxSettings {
   readonly enabled: boolean;
   readonly ttlMinutes: number;
@@ -172,7 +178,12 @@ export interface Mailbox {
     id: string,
     message?: Message | ArchivedMessage,
   ): boolean;
-  ack(key: string, ids: readonly string[]): string[];
+  // session names who acknowledged when the key is a shared desk key; it goes to the audit only.
+  ack(key: string, ids: readonly string[], session?: string): string[];
+  // Per inbox key that holds a marker for the message: when it was delivered and acknowledged.
+  receipts(id: string): Receipt[];
+  // Messages addressed to the recipient that it acknowledged at or after the given time.
+  readSince(recipient: Recipient, since: number, now?: number): Message[];
   withdraw(match: (message: Message) => boolean): number;
   sweep(now?: number): number;
   // Appends an audit line for something done outside the store, such as a wake.

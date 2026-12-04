@@ -1,6 +1,6 @@
 import { basename, resolve } from "node:path";
 
-import { checkoutOf } from "../checkout.js";
+import { checkoutOf, outerCheckoutOf } from "../checkout.js";
 import type { Message, Recipient } from "../types.js";
 
 const LINKED_WORKTREE =
@@ -63,12 +63,20 @@ export function addressedTo(message: Message, recipient: Recipient): boolean {
   );
 }
 
+// The registry records the checkout of the session's cwd, which is a submodule while the
+// session works inside one; mail goes by the desk around it.
+export function mailWorktree(worktree?: string): string | undefined {
+  if (!worktree) return undefined;
+  return outerCheckoutOf(worktree)?.root ?? worktree;
+}
+
 // Durable desk name for a linked worktree; undefined for the main checkout.
 export function deskAlias(worktree?: string): string | undefined {
-  if (!worktree) return undefined;
-  const named = LINKED_WORKTREE.exec(worktree)?.[1];
+  const desk = mailWorktree(worktree);
+  if (!desk) return undefined;
+  const named = LINKED_WORKTREE.exec(desk)?.[1];
   if (named) return named;
-  const checkout = checkoutOf(worktree);
+  const checkout = checkoutOf(desk);
   if (checkout && !checkout.main) return basename(checkout.root);
   return undefined;
 }

@@ -108,7 +108,7 @@ pmcp hooks report --switch-check shell.heredoc [--since 2d] [--json]</code></pre
 <tr><td><code>marketplace export --json</code></td><td>marketplace-export</td><td>no version: plugin, runtime, output, files</td></tr>
 <tr><td><code>owners --json</code></td><td>owners</td><td>paths: path, owners with owner, optional note and mode</td></tr>
 <tr><td><code>doctor --json</code></td><td>doctor</td><td>no version: findings with tool, check, status and optional detail; in a project with hooks, features with a cell per runtime</td></tr>
-<tr><td><code>sessions inbox --json</code></td><td>sessions-inbox</td><td>an array, no version: messages with id, from, to, body, createdAt, expiresAt, once and acked</td></tr>
+<tr><td><code>sessions inbox --json</code></td><td>sessions-inbox</td><td>an array, no version: messages with id, from, to, body, createdAt, expiresAt, once and acked, readAt once acknowledged; with <code>--sent</code>, receipts too (key, deliveredAt, ackedAt)</td></tr>
 <tr><td><code>heavy result &lt;ticket&gt; --json</code></td><td>heavy-result</td><td>id, state, label, pid, position, result (null until done; exit, outcome and the run&#39;s usage)</td></tr>
 <tr><td><code>list --json</code></td><td>list</td><td>no version: skills with name, package, slug, description, path and optional tier, metadata, keywords, kind and root; rejected with path and reason</td></tr>
 <tr><td><code>available --json</code></td><td>available</td><td>no version: catalogRevision, matches with targetName, targetVersion, verified and the catalog entry; issues with name and reason</td></tr>
