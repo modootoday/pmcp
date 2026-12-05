@@ -92,9 +92,7 @@ describe("a wake to a session the hooks recorded as working", () => {
     expect(sent.wake).toEqual([
       expect.objectContaining({ session: LEAD, outcome: "deferred" }),
     ]);
-    expect(sent.wake[0].detail).toContain(
-      "deliver the mail at its next event",
-    );
+    expect(sent.wake[0].detail).toContain("deliver the mail at its next event");
     const [receipt] = await data("sessions", "sent", sent.id);
     expect(receipt.targets[0]).toMatchObject({
       key: LEAD,
