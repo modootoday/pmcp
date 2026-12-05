@@ -12,6 +12,7 @@ export const SESSION_VERBS = [
   "inbox",
   "ack",
   "reply",
+  "sent",
 ] as const;
 
 // Verbs that print data and so accept --json.
@@ -21,6 +22,7 @@ export const JSON_VERBS: readonly string[] = [
   "inbox",
   "ack",
   "reply",
+  "sent",
 ];
 
 export const sessionsSpec: CommandSpec = {
@@ -76,13 +78,14 @@ export const sessionsSpec: CommandSpec = {
       name: "send",
       describe: "Send a message to sessions",
       usage:
-        "pmcp sessions send --to <selector>... [--subject <s>] [--ttl <minutes>] [--once] [--wake] [--reply-to <id>] <body|->",
+        "pmcp sessions send --to <selector>... [--subject <s>] [--ttl <minutes>] [--once] [--wake | --no-wake] [--reply-to <id>] <body|->",
       options: [
         "to",
         "subject",
         "ttl",
         "once",
         "wake",
+        "no-wake",
         "reply-to",
         "by",
         "session",
@@ -131,6 +134,15 @@ export const sessionsSpec: CommandSpec = {
       options: ["session", "by", "config", "json"],
       examples: ['pmcp sessions reply 01J9Z "done"'],
     },
+    {
+      name: "sent",
+      describe:
+        "Where each recipient is with the messages you sent: queued, woken, delivered or acked",
+      usage:
+        "pmcp sessions sent [<id>] [--limit <n>] [--session <id>] [--by <name>] [--json]",
+      options: ["limit", "session", "by", "config", "json"],
+      examples: ["pmcp sessions sent", "pmcp sessions sent 01J9Z --json"],
+    },
   ],
   defaultSubcommand: "status",
   describe:
@@ -148,7 +160,7 @@ export const sessionsSpec: CommandSpec = {
     {
       name: "to",
       describe:
-        "Message recipients: all, session:<id>, alias:<name>, role:<name> or worktree:<path> (desk:<path> also works). Repeatable.",
+        "Message recipients: all, session:<id>, alias:<name>, role:<name> or worktree:<path> (desk:<path> also works), or a session id as status prints it. Repeatable.",
       placeholder: "<selector>",
       repeat: true,
     },
@@ -167,7 +179,13 @@ export const sessionsSpec: CommandSpec = {
     {
       name: "wake",
       describe:
-        "Also start a turn in idle recipients where the runtime allows it (Claude, opencode).",
+        "Also wake for a message to all, or despite [sessions.mailbox] wake = false. A message to named recipients wakes them by default.",
+      boolean: true,
+    },
+    {
+      name: "no-wake",
+      describe:
+        "Do not start a turn in idle recipients; the mail waits for their next event.",
       boolean: true,
     },
     {

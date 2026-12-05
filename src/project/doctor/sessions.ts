@@ -6,6 +6,7 @@ import { projectStateDir } from "../../sessions/state-dir.js";
 import { lastWakes } from "../../sessions/wake/last.js";
 import { wakeableBy } from "../../sessions/wake/probe.js";
 import type { ProjectSpec } from "../spec.js";
+import { claudeInboundFinding } from "./claude-inbound.js";
 import type { DoctorOptions, Finding } from "./types.js";
 
 // A live session running hooks older than the projection is told to restart, not left guessing;
@@ -49,6 +50,8 @@ export function sessionsDoctor(
     status: "ok",
     ...(rows.length > 0 ? { detail: rows.join("; ") } : {}),
   });
+  const inbound = claudeInboundFinding(live, options.home);
+  if (inbound) findings.push(inbound);
   findings.push(pathFinding(spec.root, store.dir, options));
   return findings;
 }

@@ -5,7 +5,10 @@ import type { SessionRecord } from "../types.js";
 export interface WakeResult {
   readonly session: string;
   readonly runtime: string;
-  readonly outcome: "woken" | "not-wakeable" | "failed";
+  // held: the target keeps it for approval; refused: it turns peers away; deferred: busy, so
+  // pmcp sent nothing and the hooks deliver at the next event.
+  readonly outcome:
+    "woken" | "not-wakeable" | "failed" | "held" | "refused" | "deferred";
   readonly transport?: "claude-inbox" | "opencode-server" | "pmcp-pty";
   readonly detail: string;
   // The host's own reply for a pmcp-pty wake (turn outcome, channel, fallback reasons).

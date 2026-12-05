@@ -170,6 +170,9 @@ it("matches what each command with a published schema prints", async (t) => {
   const inbox = await data("sessions", "inbox", "--all", "--session", "s1");
   expect(validate("sessions-inbox", inbox)).toEqual([]);
   expect(inbox).toHaveLength(1);
+  const sent = await data("sessions", "sent", "--session", "s1");
+  expect(validate("sessions-sent", sent)).toEqual([]);
+  expect(sent).toHaveLength(1);
   const owned = printed["owners"] as { paths: { owners: unknown[] }[] };
   expect(owned.paths[0]!.owners).toHaveLength(1);
   expect((printed["doctor"] as { features?: unknown }).features).toBeDefined();

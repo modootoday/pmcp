@@ -584,12 +584,14 @@ the mailbox off; a declared one, even empty, turns it on.</p>
 <tr><td><code>ttl_minutes</code></td><td>number</td><td><code>1440</code></td><td>Default lifetime of a message; <code>--ttl</code> overrides it per message.</td></tr>
 <tr><td><code>max_delivered</code></td><td>number</td><td><code>5</code></td><td>At most this many new messages are shown at once, plus a count of the rest.</td></tr>
 <tr><td><code>audit</code></td><td>bool</td><td><code>true</code></td><td>Append a line per sent, delivered, acked and expired event.</td></tr>
-<tr><td><code>wake</code></td><td>bool</td><td><code>false</code></td><td>Wake idle recipients on every send, as <code>--wake</code> does for one message.</td></tr>
+<tr><td><code>wake</code></td><td>bool</td><td>unset</td><td>Unset, a message to named recipients wakes them and one to <code>all</code> does not. <code>true</code> wakes on every send; <code>false</code> wakes only with <code>--wake</code>.</td></tr>
 <tr><td><code>events</code></td><td>string[]</td><td><code>[&quot;session_start&quot;, &quot;prompt&quot;, &quot;before_tool&quot;, &quot;after_tool&quot;]</code></td><td>Hook events the mailbox listens on; <code>[&quot;session_start&quot;, &quot;prompt&quot;]</code> avoids per-tool hooks (mid-turn messages arrive on the next prompt).</td></tr></tbody></table></div>
 <p>Each message is one file, <code>&lt;state&gt;/messages/&lt;id&gt;.json</code>, created atomically and
 never rewritten: <code>id</code>, <code>from</code> (session and alias), <code>to</code>, <code>subject</code>, <code>body</code>,
 <code>createdAt</code>, <code>expiresAt</code>, <code>replyTo</code>, <code>once</code>. <code>to</code> lists selectors: <code>all</code>,
-<code>session:&lt;id&gt;</code> (a prefix of at least eight characters works), <code>alias:&lt;name&gt;</code>,
+<code>session:&lt;id&gt;</code> (a prefix of at least eight characters works, and <code>send</code> also
+takes the bare short id <code>pmcp sessions status</code> prints; a prefix two recorded
+sessions share is refused), <code>alias:&lt;name&gt;</code>,
 <code>role:&lt;name&gt;</code> (a <code>[sessions.roles]</code> name or the agent type), or <code>worktree:&lt;path&gt;</code>
 (a linked worktree&#39;s path, or its directory name; <code>desk:&lt;path&gt;</code> is an older
 spelling that still works). A message to <code>all</code> reaches the
@@ -609,15 +611,32 @@ echo &quot;longer body&quot; | pmcp sessions send --to all -
 pmcp sessions inbox [--session &lt;id&gt;] [--all] [--json]
 pmcp sessions ack &lt;id&gt;... [--session &lt;id&gt;]
 pmcp sessions reply &lt;id&gt; &quot;Done&quot;
-pmcp sessions send --wake --to alias:reviewer &quot;CI is green again&quot;
+pmcp sessions send --no-wake --to alias:reviewer &quot;No hurry: read at your next turn&quot;
+pmcp sessions sent
 pmcp sessions sweep</code></pre>
-<p>A recipient that is idle sees mail only at its next event. With <code>--wake</code>, or
-<code>wake = true</code> in the table, <code>send</code> and <code>reply</code> also start a turn in each idle
-recipient whose runtime allows it, and the woken session&#39;s hooks then deliver
+<p>Without a wake, an idle recipient sees mail only at its next event. A <code>send</code> or
+<code>reply</code> to named recipients (any selector but <code>all</code>) therefore also starts a turn
+in each idle recipient whose runtime allows it; <code>--no-wake</code>, or <code>wake = false</code> in
+the table, leaves the mail for the next event. A message to <code>all</code> wakes only with
+<code>--wake</code> or <code>wake = true</code>. A recipient in the middle of a turn is not interrupted:
+pmcp-pty defers the turn until it is idle, and a session outside it that its hooks
+recorded as working gets no post at all (outcome <code>deferred</code>); its hooks deliver the
+mail at their next event. One recorded as working with no hook event for ten
+minutes, such as after an interrupted turn, is woken as an idle one.
+The woken session&#39;s hooks then deliver
 the mail as usual; the wake itself carries only a count, the subjects and one
 exact command to run, <code>pmcp sessions inbox --session &lt;id&gt;</code>. Each attempt is an
 audit line (<code>woken</code>, with the transport and channel), and <code>pmcp doctor</code> shows
-each live session&#39;s last wake.</p>
+each live session&#39;s last wake. The wake line <code>send</code> prints names the target&#39;s
+state as the runtime reports it (for example <code>idle</code>, <code>shell</code> or <code>busy</code>), or
+<code>held for approval</code> (below). <code>pmcp sessions sent [&lt;id&gt;]</code> reads the audit and the
+inbox markers back: for each message you sent, each recipient is <code>queued</code>,
+<code>deferred</code> (busy, not posted), <code>held</code> or <code>refused</code> (the Claude session holds the
+wake for approval or refuses it, so no turn started), <code>woken</code>, <code>delivered</code> (its
+hook showed the message) or <code>acked</code>, with the time of each; the wake time and
+outcome are those of the latest attempt. <code>pmcp sessions status</code> adds, per live session, how many messages it has
+not been shown (<code>unread</code>) and not acknowledged (<code>unacked</code>), with the age of the
+oldest.</p>
 <ul>
 <li>Any runtime hosted by pmcp-pty: the session-start hook records the host&#39;s
 socket, session and instance from <code>PMCP_PTY_*</code> when the host is the
@@ -635,9 +654,12 @@ pmcp-pty sent. The two items below are for sessions pmcp-pty does not host.</li>
 <li>Claude Code: through the session&#39;s documented
 <a href="https://code.claude.com/docs/en/cross-session-messaging">cross-session inbox</a>,
 found in <code>~/.claude/sessions/&lt;pid&gt;.json</code>, which pmcp only reads. The target&#39;s
-own inbound controls apply: a session in <code>bypassPermissions</code> without
-<code>crossSessionInbound = &quot;accept&quot;</code> holds the wake for approval, and a wake can
-approve nothing.</li>
+own inbound controls apply: a session in <code>bypassPermissions</code> holds the wake for
+approval unless your user settings (<code>~/.claude/settings.json</code>) set
+<code>&quot;crossSessionInbound&quot;: &quot;accept&quot;</code>; a project setting cannot accept. A held
+wake is dropped after 5 minutes, and a wake can approve nothing. The hooks
+record each Claude session&#39;s permission mode, so <code>send</code> says <code>held for approval</code> and <code>pmcp doctor</code> warns about such a live session; pmcp never
+edits the setting.</li>
 <li>OpenCode: <code>POST /session/&lt;id&gt;/prompt_async</code> on the server the session runs
 on, which the generated plugin records; HTTP basic auth from
 <code>OPENCODE_SERVER_PASSWORD</code> (user <code>OPENCODE_SERVER_USERNAME</code>, default

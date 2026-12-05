@@ -20,6 +20,7 @@ import type {
   Message,
   Recipient,
 } from "../types.js";
+import { auditLinesFor } from "./audit.js";
 import { readJson } from "./json.js";
 import { markerTime, receiptsOf } from "./receipts.js";
 
@@ -282,5 +283,6 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
       return expired.length;
     },
     record: (event, fields) => audit(event, fields),
+    history: (ids) => auditLinesFor(auditPath, ids),
   };
 }

@@ -1,9 +1,4 @@
-import {
-  addressedTo,
-  inboxKey,
-  mailWorktree,
-  sentBy,
-} from "../mailbox/select.js";
+import { addressedTo, recipientOfRecord, sentBy } from "../mailbox/select.js";
 import type { LiveRecord, Message, SessionStore } from "../types.js";
 import { ptyRef } from "./pty-ref.js";
 import type { Transport, WakeEnv, WakeResult } from "./types.js";
@@ -17,20 +12,6 @@ const TRANSPORTS: Readonly<Record<string, () => Promise<Transport>>> = {
   claude: async () => (await import("./claude.js")).claudeInbox,
   opencode: async () => (await import("./opencode.js")).opencodeServer,
 };
-
-function recipientOf(record: LiveRecord) {
-  const roles = Array.isArray(record["roles"])
-    ? (record["roles"] as string[])
-    : [];
-  return {
-    key: inboxKey({ session: record.session }),
-    session: record.session,
-    ...(record.alias ? { alias: record.alias } : {}),
-    roles,
-    ...(record.worktree ? { worktree: mailWorktree(record.worktree) } : {}),
-    ...(record.startedAt ? { since: record.startedAt } : {}),
-  };
-}
 
 // The short note a woken session reads; the bodies stay in the mailbox for its hooks to deliver.
 export function wakeText(
@@ -47,8 +28,20 @@ export function wakeText(
 const NONE =
   "no wake transport for this runtime; the mail arrives at its next event";
 
-// A session hosted by pmcp-pty is reached only through its host, which picks the channel;
-// sessions outside it keep the runtime's own transport (Claude inbox, opencode server).
+const BUSY =
+  "busy in a turn: not interrupted; its hooks deliver the mail at its next event";
+const BUSY_FRESH_MS = 10 * 60_000;
+
+// An interrupted turn sends no Stop, so working without a hook event for ten minutes is
+// treated as idle; otherwise such a session would never be woken again.
+export function busy(record: LiveRecord, now = Date.now()): boolean {
+  if (record.status !== "working") return false;
+  const beat = Date.parse(record.updatedAt ?? "");
+  return Number.isFinite(beat) && now - beat < BUSY_FRESH_MS;
+}
+
+// A session hosted by pmcp-pty is reached only through its host, which picks the channel and
+// defers a busy target itself; outside it a working session gets no post, so no turn is cut in.
 async function wakeOne(
   record: LiveRecord,
   text: string,
@@ -56,6 +49,13 @@ async function wakeOne(
 ): Promise<WakeResult> {
   if (ptyRef(record))
     return (await import("./pty.js")).ptyTurn(record, text, context);
+  if (busy(record))
+    return {
+      session: record.session,
+      runtime: record.runtime ?? "unknown",
+      outcome: "deferred",
+      detail: BUSY,
+    };
   const load = TRANSPORTS[record.runtime ?? ""];
   if (load) return (await load()).wake(record, text, context);
   const runtime = record.runtime ?? "unknown";
@@ -75,7 +75,7 @@ export async function wakeRecipients(
 ): Promise<WakeResult[]> {
   const results: WakeResult[] = [];
   for (const record of store.registry.list().filter((entry) => entry.live)) {
-    const recipient = recipientOf(record);
+    const recipient = recipientOfRecord(record);
     if (!addressedTo(message, recipient) || sentBy(message, recipient))
       continue;
     const mail = store.mailbox.inbox(recipient);

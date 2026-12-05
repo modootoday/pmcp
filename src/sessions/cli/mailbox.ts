@@ -18,6 +18,8 @@ import {
   normalizeSelector,
   sentBy,
 } from "../mailbox/select.js";
+import { AddressError, resolveSessionIds } from "../mailbox/address.js";
+import { wakeWanted } from "../mailbox/wake-default.js";
 import { isOperator } from "../operator-cli.js";
 import { pmcpCommand } from "../projector-cli.js";
 import type {
@@ -32,7 +34,7 @@ import { storeFrom } from "./verbs.js";
 
 const OPERATOR = "operator";
 
-function mailboxOf(context: CommandContext): SessionStore {
+export function mailboxOf(context: CommandContext): SessionStore {
   const { store } = storeFrom(context);
   if (!store.mailbox.settings.enabled)
     throw new ArgumentError(
@@ -73,7 +75,10 @@ function aliasOf(
   );
 }
 
-function caller(context: CommandContext, store: SessionStore): Recipient {
+export function caller(
+  context: CommandContext,
+  store: SessionStore,
+): Recipient {
   const session = sessionOf(context, store);
   const record = session ? store.registry.get(session) : null;
   const desk = deskAlias(record?.worktree);
@@ -122,12 +127,20 @@ function print(context: CommandContext, value: unknown, line: string): void {
   else context.ui.results.line(line);
 }
 
+// skip is how many leading words are the verb (and the id for reply), not the body.
 async function sent(
   context: CommandContext,
   store: SessionStore,
   to: string[],
+  skip: number,
   replyTo?: string,
 ): Promise<number> {
+  const ask = {
+    wake: context.args.flags.has("wake"),
+    noWake: context.args.flags.has("no-wake"),
+  };
+  if (ask.wake && ask.noWake)
+    throw new ArgumentError("choose one of --wake and --no-wake");
   const me = caller(context, store);
   const desk = deskAlias(me.worktree);
   const subject = one(context.args, "subject");
@@ -139,14 +152,13 @@ async function sent(
       ...(desk ? { desk } : {}),
     },
     to,
-    body: bodyOf(context, replyTo ? 2 : 1),
+    body: bodyOf(context, skip),
     ...(subject ? { subject } : {}),
     ...(ttlMinutes ? { ttlMinutes } : {}),
     ...(replyTo ? { replyTo } : {}),
     once: context.args.flags.has("once"),
   });
-  const wanted =
-    context.args.flags.has("wake") || store.mailbox.settings.wake === true;
+  const wanted = wakeWanted(message.to, ask, store.mailbox.settings);
   const home = context.env["HOME"] ?? homedir();
   const woken = wanted
     ? await wakeRecipients(store, message, {
@@ -173,12 +185,24 @@ async function sent(
 
 export function send(context: CommandContext): Promise<number> {
   const store = mailboxOf(context);
-  const to = many(context.args, "to").map((selector) =>
+  const to = addressed(many(context.args, "to"), store).map((selector) =>
     normalizeSelector(selector, context.cwd),
   );
   if (to.length === 0)
     throw new ArgumentError("pmcp sessions send needs --to <selector>");
-  return sent(context, store, to, one(context.args, "reply-to"));
+  return sent(context, store, to, 1, one(context.args, "reply-to"));
+}
+
+function addressed(
+  selectors: readonly string[],
+  store: SessionStore,
+): string[] {
+  try {
+    return resolveSessionIds(selectors, store.registry.list());
+  } catch (error) {
+    if (error instanceof AddressError) throw new ArgumentError(error.message);
+    throw error;
+  }
 }
 
 export function reply(context: CommandContext): Promise<number> {
@@ -194,13 +218,13 @@ export function reply(context: CommandContext): Promise<number> {
     : session
       ? [`session:${session}`]
       : [`alias:${alias ?? "operator"}`];
-  return sent(context, store, to, original.id);
+  return sent(context, store, to, 2, original.id);
 }
 
 const sender = (message: Message) =>
   message.from.alias ?? message.from.session?.slice(0, 8) ?? "unknown";
 
-function limitOf(context: CommandContext): number | undefined {
+export function limitOf(context: CommandContext): number | undefined {
   const raw = one(context.args, "limit");
   if (raw === undefined) return undefined;
   const count = Number(raw);

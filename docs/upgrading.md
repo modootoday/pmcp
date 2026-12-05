@@ -15,6 +15,32 @@ it: a lease-wrapped install (`pmcp heavy`) only warns about an unknown top-level
 on, a refused key in a checkout whose `package.json` pins a newer pmcp than the one
 running says so and names the install to run.
 
+## From 0.44 to 0.45
+
+**`pmcp sessions send` and `reply` wake named recipients by default.** A message to any
+selector but `all` now starts a turn in each idle recipient whose runtime can be woken, as
+`--wake` did. Measured over 72 hours, most messages sent without a wake waited an hour or
+more, or were never read. A recipient mid-turn is not interrupted. To keep the old behaviour
+for one message pass `--no-wake`; for the whole project set `wake = false` under
+`[sessions.mailbox]`; the key is not new, so it can be set before every checkout runs 0.45.
+`--wake` still works and still wakes for a message to `all`, which keeps its
+old behaviour. A project that leaves `wake` unset keeps its compiled policy hash. A project that sets
+`wake = false` gets a new `wake: false` key in its compiled policy: run `pmcp project` again
+after the upgrade, or `pmcp project --check` reports drift. `send --json`
+now carries the `wake` results for such messages.
+
+**The wake line names the target's state.** It ended with a fixed sentence about a target
+that may hold the wake for approval; it now ends with `target <state>`, such as `idle`,
+`shell`, `busy`, or `held for approval` when the Claude session runs in `bypassPermissions`
+and the user settings do not set `crossSessionInbound` to `accept`. A script that matched
+the old sentence should match `target `. `pmcp doctor` warns about such a live session, and about a user setting of `hold`,
+`refuse` or an invalid value, which stops every wake. `send --json` reports such a wake as
+`held` or `refused` instead of `woken`, and a working target as `deferred`, with no post.
+
+**New fields and a verb, nothing renamed.** `sessions status --json` gains `mail`, and
+`pmcp sessions sent [<id>]` is new. `send --to` takes the short id `status` prints, and
+`send --reply-to <id>` with a one-word body no longer reports a missing body.
+
 ## From 0.34.1 to 0.35.0
 
 Each key below is new: pin 0.35.0 in every checkout that reads the `pmcp.toml` before

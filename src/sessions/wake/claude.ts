@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
 
 import type { SessionRecord } from "../types.js";
+import {
+  userInbound,
+  wakeHeld,
+  type InboundSetting,
+} from "./claude-inbound.js";
 import { claudeSocket, type ClaudeSessionFile } from "./claude-socket.js";
 import type { Transport, WakeEnv, WakeResult } from "./types.js";
 
@@ -79,9 +84,39 @@ export const claudeInbox: Transport = {
       };
     }
     // Claude Code applies the target's own inbound controls; pmcp never changes them.
-    const detail =
-      `posted to ${file.messagingSocketPath} (target ${file.status ?? "unknown"}); ` +
-      "a target in bypassPermissions without crossSessionInbound accept holds it for approval";
-    return { ...base, outcome: "woken", transport: "claude-inbox", detail };
+    const inbound = userInbound(context.home);
+    const state = targetState(record, file, inbound);
+    const detail = `posted to ${file.messagingSocketPath}; target ${state}`;
+    return {
+      ...base,
+      outcome: postOutcome(record, inbound),
+      transport: "claude-inbox",
+      detail,
+    };
   },
 };
+
+// A post the target holds or refuses started no turn, so it is not reported as woken.
+export function postOutcome(
+  record: SessionRecord,
+  inbound: InboundSetting,
+): "woken" | "held" | "refused" {
+  if (inbound === "refuse") return "refused";
+  if (wakeHeld(record, inbound)) return "held";
+  return "woken";
+}
+
+// What the target will do with the post: start a turn, queue it behind its own, or hold it.
+export function targetState(
+  record: SessionRecord,
+  file: ClaudeSessionFile,
+  inbound: InboundSetting,
+): string {
+  if (inbound === "refuse")
+    return "refuses cross-session messages (crossSessionInbound refuse)";
+  if (wakeHeld(record, inbound))
+    return "held for approval: Claude drops it after 5 minutes unless someone approves it in that session (set crossSessionInbound to accept in the user settings)";
+  const status = file.status ?? record.status;
+  if (status === "working") return "busy";
+  return status ?? "unknown";
+}

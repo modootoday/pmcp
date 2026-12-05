@@ -56,6 +56,28 @@ it: a lease-wrapped install (<code>pmcp heavy</code>) only warns about an unknow
 <code>[host.lease]</code> key from 0.30.1 on, and any other place still refuses one. From 0.32.0
 on, a refused key in a checkout whose <code>package.json</code> pins a newer pmcp than the one
 running says so and names the install to run.</p>
+<h2 id="from-044-to-045">From 0.44 to 0.45</h2>
+<p><strong><code>pmcp sessions send</code> and <code>reply</code> wake named recipients by default.</strong> A message to any
+selector but <code>all</code> now starts a turn in each idle recipient whose runtime can be woken, as
+<code>--wake</code> did. Measured over 72 hours, most messages sent without a wake waited an hour or
+more, or were never read. A recipient mid-turn is not interrupted. To keep the old behaviour
+for one message pass <code>--no-wake</code>; for the whole project set <code>wake = false</code> under
+<code>[sessions.mailbox]</code>; the key is not new, so it can be set before every checkout runs 0.45.
+<code>--wake</code> still works and still wakes for a message to <code>all</code>, which keeps its
+old behaviour. A project that leaves <code>wake</code> unset keeps its compiled policy hash. A project that sets
+<code>wake = false</code> gets a new <code>wake: false</code> key in its compiled policy: run <code>pmcp project</code> again
+after the upgrade, or <code>pmcp project --check</code> reports drift. <code>send --json</code>
+now carries the <code>wake</code> results for such messages.</p>
+<p><strong>The wake line names the target&#39;s state.</strong> It ended with a fixed sentence about a target
+that may hold the wake for approval; it now ends with <code>target &lt;state&gt;</code>, such as <code>idle</code>,
+<code>shell</code>, <code>busy</code>, or <code>held for approval</code> when the Claude session runs in <code>bypassPermissions</code>
+and the user settings do not set <code>crossSessionInbound</code> to <code>accept</code>. A script that matched
+the old sentence should match <code>target </code>. <code>pmcp doctor</code> warns about such a live session, and about a user setting of <code>hold</code>,
+<code>refuse</code> or an invalid value, which stops every wake. <code>send --json</code> reports such a wake as
+<code>held</code> or <code>refused</code> instead of <code>woken</code>, and a working target as <code>deferred</code>, with no post.</p>
+<p><strong>New fields and a verb, nothing renamed.</strong> <code>sessions status --json</code> gains <code>mail</code>, and
+<code>pmcp sessions sent [&lt;id&gt;]</code> is new. <code>send --to</code> takes the short id <code>status</code> prints, and
+<code>send --reply-to &lt;id&gt;</code> with a one-word body no longer reports a missing body.</p>
 <h2 id="from-0341-to-0350">From 0.34.1 to 0.35.0</h2>
 <p>Each key below is new: pin 0.35.0 in every checkout that reads the <code>pmcp.toml</code> before
 setting one (see the first section).</p>

@@ -142,8 +142,16 @@ export interface MailboxSettings {
   readonly audit: boolean;
   // Days to retain expired messages in archive/YYYY-MM.jsonl (0 disables; default 30).
   readonly archiveDays?: number;
-  // Wake idle recipients on send where their runtime allows it (Claude inbox, opencode server).
+  // true wakes on every send, broadcasts too; false stops the default wake of direct messages.
   readonly wake?: boolean;
+}
+
+// One line of messages.jsonl: when, which event (sent, woken, delivered, acked, expired, ...).
+export interface AuditLine {
+  readonly at: string;
+  readonly event: string;
+  readonly id?: string;
+  readonly [field: string]: unknown;
 }
 
 export interface SendInput {
@@ -188,4 +196,6 @@ export interface Mailbox {
   sweep(now?: number): number;
   // Appends an audit line for something done outside the store, such as a wake.
   record(event: string, fields: Readonly<Record<string, unknown>>): void;
+  // The audit lines about these message ids, oldest first; empty when the audit is off.
+  history(ids: ReadonlySet<string>): AuditLine[];
 }

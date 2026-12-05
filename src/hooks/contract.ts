@@ -74,6 +74,8 @@ export interface HookInput {
     readonly turnId?: string;
     // Where the runtime takes prompts for this session from outside (opencode's server URL).
     readonly wakeUrl?: string;
+    // The runtime's permission mode as it reports it, so a wake can tell when it will be held.
+    readonly permissionMode?: string;
   };
   readonly cwd: string;
   readonly projectRoot: string;

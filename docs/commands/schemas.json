@@ -10,7 +10,14 @@
     },
     "usageMetrics": {
       "type": "object",
-      "required": ["wall_s", "user_s", "sys_s", "max_rss_kb", "read_bytes", "write_bytes"],
+      "required": [
+        "wall_s",
+        "user_s",
+        "sys_s",
+        "max_rss_kb",
+        "read_bytes",
+        "write_bytes"
+      ],
       "properties": {
         "wall_s": { "type": "number" },
         "user_s": { "type": "number" },
@@ -22,10 +29,7 @@
       "additionalProperties": false
     },
     "nullableString": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": ["string", "null"]
     },
     "record": {
       "type": "object",
@@ -33,11 +37,7 @@
     },
     "feature": {
       "type": "object",
-      "required": [
-        "feature",
-        "enabled",
-        "source"
-      ],
+      "required": ["feature", "enabled", "source"],
       "properties": {
         "feature": {
           "$ref": "#/$defs/string"
@@ -53,12 +53,7 @@
     },
     "lease": {
       "type": "object",
-      "required": [
-        "name",
-        "pid",
-        "subject",
-        "since"
-      ],
+      "required": ["name", "pid", "subject", "since"],
       "properties": {
         "name": {
           "$ref": "#/$defs/string"
@@ -80,13 +75,7 @@
     },
     "broadcast": {
       "type": "object",
-      "required": [
-        "id",
-        "by",
-        "text",
-        "since",
-        "unseenBy"
-      ],
+      "required": ["id", "by", "text", "since", "unseenBy"],
       "properties": {
         "id": {
           "$ref": "#/$defs/string"
@@ -111,13 +100,7 @@
     },
     "sessions": {
       "type": "object",
-      "required": [
-        "version",
-        "live",
-        "pause",
-        "leases",
-        "broadcasts"
-      ],
+      "required": ["version", "live", "pause", "leases", "broadcasts"],
       "properties": {
         "version": {
           "const": 1
@@ -161,16 +144,35 @@
           "additionalProperties": {
             "type": ["string", "null"]
           }
+        },
+        "mail": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["unread", "unacked"],
+            "properties": {
+              "unread": {
+                "type": "integer"
+              },
+              "unacked": {
+                "type": "integer"
+              },
+              "oldestUnreadAt": {
+                "type": "string"
+              },
+              "oldestUnackedAt": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
     },
     "worktree": {
       "type": "object",
-      "required": [
-        "path",
-        "main"
-      ],
+      "required": ["path", "main"],
       "properties": {
         "path": {
           "$ref": "#/$defs/string"
@@ -195,12 +197,7 @@
     },
     "auth": {
       "type": "object",
-      "required": [
-        "name",
-        "present",
-        "expiresAt",
-        "scopes"
-      ],
+      "required": ["name", "present", "expiresAt", "scopes"],
       "properties": {
         "name": {
           "$ref": "#/$defs/string"
@@ -225,19 +222,10 @@
     },
     "policy": {
       "type": "object",
-      "required": [
-        "runtime",
-        "event",
-        "policy",
-        "mode",
-        "source"
-      ],
+      "required": ["runtime", "event", "policy", "mode", "source"],
       "properties": {
         "runtime": {
-          "enum": [
-            "claude",
-            "codex"
-          ]
+          "enum": ["claude", "codex"]
         },
         "event": {
           "$ref": "#/$defs/string"
@@ -287,11 +275,7 @@
           "$ref": "#/$defs/string"
         },
         "verdict": {
-          "enum": [
-            "allow",
-            "ask",
-            "deny"
-          ]
+          "enum": ["allow", "ask", "deny"]
         },
         "reason": {
           "$ref": "#/$defs/nullableString"
@@ -363,7 +347,16 @@
     },
     "remoteEntry": {
       "type": "object",
-      "required": ["productId", "title", "summary", "delivery", "skillRevision", "contentDigest", "evidence", "targets"],
+      "required": [
+        "productId",
+        "title",
+        "summary",
+        "delivery",
+        "skillRevision",
+        "contentDigest",
+        "evidence",
+        "targets"
+      ],
       "properties": {
         "productId": { "type": "string" },
         "title": { "type": "string" },
@@ -372,18 +365,27 @@
           "type": "object",
           "required": ["packageName", "version", "integrity"],
           "properties": {
-            "packageName": { "type": "string", "pattern": "^@modootoday/pmcp-" },
+            "packageName": {
+              "type": "string",
+              "pattern": "^@modootoday/pmcp-"
+            },
             "version": { "type": "string" },
             "integrity": { "type": "string", "pattern": "^sha512-" }
           },
           "additionalProperties": false
         },
         "skillRevision": { "type": "integer", "minimum": 1 },
-        "contentDigest": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" },
+        "contentDigest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
         "evidence": { "$ref": "#/$defs/remoteEvidence" },
         "preview": { "$ref": "#/$defs/remotePreview" },
         "line": { "$ref": "#/$defs/remoteLine" },
-        "targets": { "type": "array", "items": { "$ref": "#/$defs/remoteTarget" } }
+        "targets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/remoteTarget" }
+        }
       },
       "additionalProperties": false
     },
@@ -405,7 +407,14 @@
     },
     "ioModel": {
       "type": "object",
-      "required": ["rbps", "rseqiops", "rrandiops", "wbps", "wseqiops", "wrandiops"],
+      "required": [
+        "rbps",
+        "rseqiops",
+        "rrandiops",
+        "wbps",
+        "wseqiops",
+        "wrandiops"
+      ],
       "properties": {
         "rbps": { "type": "integer", "minimum": 1 },
         "rseqiops": { "type": "integer", "minimum": 1 },
@@ -436,7 +445,10 @@
             "required": ["device", "fields"],
             "properties": {
               "device": { "type": "string" },
-              "fields": { "type": "object", "additionalProperties": { "type": "string" } }
+              "fields": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
             },
             "additionalProperties": false
           }
@@ -566,11 +578,7 @@
         },
         "projection": {
           "type": "object",
-          "required": [
-            "drift",
-            "outputs",
-            "problems"
-          ],
+          "required": ["drift", "outputs", "problems"],
           "properties": {
             "drift": {
               "type": "boolean"
@@ -613,10 +621,7 @@
     },
     "hooks-list": {
       "type": "object",
-      "required": [
-        "version",
-        "policies"
-      ],
+      "required": ["version", "policies"],
       "properties": {
         "version": {
           "const": 1
@@ -646,10 +651,7 @@
           "const": 1
         },
         "runtime": {
-          "enum": [
-            "claude",
-            "codex"
-          ]
+          "enum": ["claude", "codex"]
         },
         "event": {
           "$ref": "#/$defs/string"
@@ -668,10 +670,7 @@
         },
         "rendered": {
           "type": "object",
-          "required": [
-            "stdout",
-            "exitCode"
-          ],
+          "required": ["stdout", "exitCode"],
           "properties": {
             "stdout": {
               "$ref": "#/$defs/string"
@@ -690,10 +689,7 @@
     },
     "logs": {
       "type": "object",
-      "required": [
-        "version",
-        "records"
-      ],
+      "required": ["version", "records"],
       "properties": {
         "version": {
           "const": 1
@@ -709,10 +705,7 @@
     },
     "git-worktree-list": {
       "type": "object",
-      "required": [
-        "version",
-        "worktrees"
-      ],
+      "required": ["version", "worktrees"],
       "properties": {
         "version": {
           "const": 1
@@ -728,13 +721,7 @@
     },
     "mcp-status": {
       "type": "object",
-      "required": [
-        "version",
-        "name",
-        "present",
-        "expiresAt",
-        "scopes"
-      ],
+      "required": ["version", "name", "present", "expiresAt", "scopes"],
       "properties": {
         "version": {
           "const": 1
@@ -812,35 +799,19 @@
           ],
           "properties": {
             "load1": {
-              "type": [
-                "number",
-                "null"
-              ]
+              "type": ["number", "null"]
             },
             "io_some_avg10": {
-              "type": [
-                "number",
-                "null"
-              ]
+              "type": ["number", "null"]
             },
             "io_some_avg60": {
-              "type": [
-                "number",
-                "null"
-              ]
+              "type": ["number", "null"]
             },
             "io_some_avg300": {
-              "type": [
-                "number",
-                "null"
-              ]
+              "type": ["number", "null"]
             },
             "io_window": {
-              "enum": [
-                "avg10",
-                "avg60",
-                "avg300"
-              ]
+              "enum": ["avg10", "avg60", "avg300"]
             },
             "max_load": {
               "type": "number"
@@ -860,11 +831,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "lane",
-              "slots",
-              "running"
-            ],
+            "required": ["lane", "slots", "running"],
             "properties": {
               "lane": {
                 "$ref": "#/$defs/string"
@@ -891,10 +858,7 @@
                   ],
                   "properties": {
                     "id": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
+                      "type": ["string", "null"]
                     },
                     "pid": {
                       "type": "integer"
@@ -958,10 +922,7 @@
             ],
             "properties": {
               "id": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": ["string", "null"]
               },
               "pid": {
                 "type": "integer"
@@ -988,20 +949,14 @@
                 "type": "integer"
               },
               "eta_s": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               }
             }
           }
         },
         "grace_24h": {
           "type": "object",
-          "required": [
-            "count",
-            "last"
-          ],
+          "required": ["count", "last"],
           "properties": {
             "count": {
               "type": "integer"
@@ -1015,12 +970,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "pid",
-              "cpu_percent",
-              "io_mbps",
-              "command"
-            ],
+            "required": ["pid", "cpu_percent", "io_mbps", "command"],
             "properties": {
               "pid": {
                 "type": "integer"
@@ -1044,46 +994,25 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": [
-              "id",
-              "state",
-              "position",
-              "label",
-              "pid",
-              "exit"
-            ],
+            "required": ["id", "state", "position", "label", "pid", "exit"],
             "properties": {
               "id": {
                 "$ref": "#/$defs/string"
               },
               "state": {
-                "enum": [
-                  "queued",
-                  "running",
-                  "done",
-                  "lost"
-                ]
+                "enum": ["queued", "running", "done", "lost"]
               },
               "position": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               },
               "label": {
                 "$ref": "#/$defs/string"
               },
               "pid": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               },
               "exit": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               }
             }
           }
@@ -1115,7 +1044,15 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["signature", "samples", "failed", "timeouts", "skipped", "p50", "p90"],
+        "required": [
+          "signature",
+          "samples",
+          "failed",
+          "timeouts",
+          "skipped",
+          "p50",
+          "p90"
+        ],
         "properties": {
           "signature": { "type": "string" },
           "samples": { "type": "integer", "minimum": 0 },
@@ -1143,7 +1080,16 @@
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["policy", "runtime", "calls", "raw", "verdict", "modes", "sessions", "durationMs"],
+                "required": [
+                  "policy",
+                  "runtime",
+                  "calls",
+                  "raw",
+                  "verdict",
+                  "modes",
+                  "sessions",
+                  "durationMs"
+                ],
                 "properties": {
                   "policy": { "type": "string" },
                   "runtime": { "type": "string" },
@@ -1179,7 +1125,16 @@
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["ts", "policy", "runtime", "session", "mode", "raw", "verdict", "durationMs"],
+                "required": [
+                  "ts",
+                  "policy",
+                  "runtime",
+                  "session",
+                  "mode",
+                  "raw",
+                  "verdict",
+                  "durationMs"
+                ],
                 "properties": {
                   "ts": { "type": "string" },
                   "policy": { "type": "string" },
@@ -1223,13 +1178,27 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "modelId", "dtype", "dtypes", "dimensions", "revision", "encoder"],
+        "required": [
+          "name",
+          "modelId",
+          "dtype",
+          "dtypes",
+          "dimensions",
+          "revision",
+          "encoder"
+        ],
         "properties": {
           "name": { "type": "string" },
           "modelId": { "type": "string" },
           "dtype": { "enum": ["q4", "q8", "fp32"] },
-          "dtypes": { "type": "array", "items": { "enum": ["q4", "q8", "fp32"] } },
-          "dimensions": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+          "dtypes": {
+            "type": "array",
+            "items": { "enum": ["q4", "q8", "fp32"] }
+          },
+          "dimensions": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 }
+          },
           "revision": { "type": "string" },
           "encoder": {
             "type": "object",
@@ -1320,7 +1289,17 @@
             "type": "object",
             "required": ["tool", "check", "status"],
             "properties": {
-              "tool": { "enum": ["claude", "codex", "gemini", "grok", "antigravity", "opencode", "project"] },
+              "tool": {
+                "enum": [
+                  "claude",
+                  "codex",
+                  "gemini",
+                  "grok",
+                  "antigravity",
+                  "opencode",
+                  "project"
+                ]
+              },
               "check": { "type": "string" },
               "status": { "enum": ["ok", "fail", "warn", "skip"] },
               "detail": { "type": "string" }
@@ -1332,7 +1311,15 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["feature", "enabled", "projected", "claude", "codex", "codexTrust", "cells"],
+            "required": [
+              "feature",
+              "enabled",
+              "projected",
+              "claude",
+              "codex",
+              "codexTrust",
+              "cells"
+            ],
             "properties": {
               "feature": { "type": "string" },
               "enabled": { "enum": ["toml", "auto", "default-off"] },
@@ -1342,7 +1329,14 @@
               "codexTrust": { "type": "string" },
               "cells": {
                 "type": "object",
-                "required": ["claude", "codex", "gemini", "antigravity", "grok", "opencode"],
+                "required": [
+                  "claude",
+                  "codex",
+                  "gemini",
+                  "antigravity",
+                  "grok",
+                  "opencode"
+                ],
                 "properties": {
                   "claude": { "type": "string" },
                   "codex": { "type": "string" },
@@ -1364,7 +1358,16 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "from", "to", "body", "createdAt", "expiresAt", "once", "acked"],
+        "required": [
+          "id",
+          "from",
+          "to",
+          "body",
+          "createdAt",
+          "expiresAt",
+          "once",
+          "acked"
+        ],
         "properties": {
           "id": { "type": "string" },
           "from": {
@@ -1386,9 +1389,56 @@
         }
       }
     },
+    "sessions-sent": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "to", "sentAt", "targets"],
+        "properties": {
+          "id": { "type": "string" },
+          "to": { "type": "array", "items": { "type": "string" } },
+          "subject": { "type": "string" },
+          "sentAt": { "type": "string" },
+          "expiredAt": { "type": "string" },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "state"],
+              "properties": {
+                "key": { "type": "string" },
+                "state": {
+                  "enum": [
+                    "queued",
+                    "deferred",
+                    "held",
+                    "refused",
+                    "woken",
+                    "delivered",
+                    "acked"
+                  ]
+                },
+                "wokenAt": { "type": "string" },
+                "wake": { "type": "string" },
+                "deliveredAt": { "type": "string" },
+                "ackedAt": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
     "heavy-result": {
       "type": "object",
-      "required": ["version", "id", "state", "label", "pid", "position", "result"],
+      "required": [
+        "version",
+        "id",
+        "state",
+        "label",
+        "pid",
+        "position",
+        "result"
+      ],
       "properties": {
         "version": { "const": 1 },
         "id": { "type": "string", "pattern": "^\\d{10}-[0-9a-f]{6}$" },
@@ -1406,7 +1456,9 @@
                 "version": { "const": 1 },
                 "ticket": { "type": "string" },
                 "exit": { "type": "integer" },
-                "outcome": { "enum": ["ran", "timeout", "cancelled", "invalid"] },
+                "outcome": {
+                  "enum": ["ran", "timeout", "cancelled", "invalid"]
+                },
                 "at": { "type": "string" },
                 "signature": { "type": "string" },
                 "dir": { "type": "string" },
@@ -1497,7 +1549,13 @@
             "required": ["name", "reason"],
             "properties": {
               "name": { "type": "string" },
-              "reason": { "enum": ["not_installed", "unreadable_manifest", "invalid_manifest"] }
+              "reason": {
+                "enum": [
+                  "not_installed",
+                  "unreadable_manifest",
+                  "invalid_manifest"
+                ]
+              }
             },
             "additionalProperties": false
           }
@@ -1507,7 +1565,14 @@
     },
     "preview": {
       "type": "object",
-      "required": ["productId", "title", "summary", "package", "evidence", "targets"],
+      "required": [
+        "productId",
+        "title",
+        "summary",
+        "package",
+        "evidence",
+        "targets"
+      ],
       "properties": {
         "productId": { "type": "string" },
         "title": { "type": "string" },
@@ -1515,14 +1580,25 @@
         "package": { "type": "string", "pattern": "^@modootoday/pmcp-[^@]+@" },
         "evidence": { "$ref": "#/$defs/remoteEvidence" },
         "line": { "$ref": "#/$defs/remoteLine" },
-        "targets": { "type": "array", "items": { "$ref": "#/$defs/remoteTarget" } },
+        "targets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/remoteTarget" }
+        },
         "preview": { "$ref": "#/$defs/remotePreview" }
       },
       "additionalProperties": false
     },
     "git-affected": {
       "type": "object",
-      "required": ["schema", "testsOnly", "all", "changed", "members", "unmapped", "selected"],
+      "required": [
+        "schema",
+        "testsOnly",
+        "all",
+        "changed",
+        "members",
+        "unmapped",
+        "selected"
+      ],
       "properties": {
         "schema": { "const": "pmcp.git.affected.v1" },
         "testsOnly": { "type": "boolean" },
@@ -1566,7 +1642,18 @@
     },
     "git-deliver": {
       "type": "object",
-      "required": ["ok", "code", "delivered", "upstream", "attempts", "replayed", "gate", "leases", "sync", "desk_sync"],
+      "required": [
+        "ok",
+        "code",
+        "delivered",
+        "upstream",
+        "attempts",
+        "replayed",
+        "gate",
+        "leases",
+        "sync",
+        "desk_sync"
+      ],
       "properties": {
         "ok": { "type": "boolean" },
         "code": { "type": "integer" },
@@ -1599,7 +1686,19 @@
     },
     "host-io-measure": {
       "type": "object",
-      "required": ["version", "device", "measured_at", "pmcp", "dir", "seconds", "size_mb", "model", "probes", "live_model", "live_qos"],
+      "required": [
+        "version",
+        "device",
+        "measured_at",
+        "pmcp",
+        "dir",
+        "seconds",
+        "size_mb",
+        "model",
+        "probes",
+        "live_model",
+        "live_qos"
+      ],
       "properties": {
         "version": { "const": 1 },
         "device": { "type": "string", "pattern": "^\\d+:\\d+$" },
@@ -1609,7 +1708,10 @@
         "seconds": { "type": "number", "minimum": 0 },
         "size_mb": { "type": "integer", "minimum": 1 },
         "model": { "$ref": "#/$defs/ioModel" },
-        "probes": { "type": "object", "additionalProperties": { "$ref": "#/$defs/ioRate" } },
+        "probes": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/ioRate" }
+        },
         "live_model": { "$ref": "#/$defs/nullableString" },
         "live_qos": { "$ref": "#/$defs/nullableString" }
       },
@@ -1624,7 +1726,13 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["device", "measured_at", "pmcp", "model_line", "qos_line"],
+            "required": [
+              "device",
+              "measured_at",
+              "pmcp",
+              "model_line",
+              "qos_line"
+            ],
             "properties": {
               "device": { "type": "string" },
               "measured_at": { "type": "string" },
@@ -1684,7 +1792,9 @@
                   "cgroup": { "type": "string" },
                   "gaps": { "type": "array", "items": { "type": "string" } },
                   "weightSet": { "type": "boolean" },
-                  "rate": { "anyOf": [{ "$ref": "#/$defs/ioRate" }, { "type": "null" }] }
+                  "rate": {
+                    "anyOf": [{ "$ref": "#/$defs/ioRate" }, { "type": "null" }]
+                  }
                 },
                 "additionalProperties": false
               }
@@ -1701,7 +1811,26 @@
       "anyOf": [
         {
           "type": "object",
-          "required": ["schemaVersion", "ok", "platform", "node", "nodeSupported", "pmcpPty", "pmcpTui", "systemctl", "systemdRun", "memoryCapped", "supported", "userManagerAvailable", "runtimes", "qualification", "remediation", "nextCommands", "providerInvoked", "authenticationInspected"],
+          "required": [
+            "schemaVersion",
+            "ok",
+            "platform",
+            "node",
+            "nodeSupported",
+            "pmcpPty",
+            "pmcpTui",
+            "systemctl",
+            "systemdRun",
+            "memoryCapped",
+            "supported",
+            "userManagerAvailable",
+            "runtimes",
+            "qualification",
+            "remediation",
+            "nextCommands",
+            "providerInvoked",
+            "authenticationInspected"
+          ],
           "properties": {
             "schemaVersion": { "const": 1 },
             "ok": { "const": true },
@@ -1720,7 +1849,13 @@
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["id", "executable", "installed", "nativeAcceptance", "authentication"],
+                "required": [
+                  "id",
+                  "executable",
+                  "installed",
+                  "nativeAcceptance",
+                  "authentication"
+                ],
                 "properties": {
                   "id": { "type": "string" },
                   "executable": { "type": "string" },
@@ -1747,18 +1882,36 @@
       "anyOf": [
         {
           "type": "object",
-          "required": ["schemaVersion", "ok", "settings", "savedWorkspace", "willStartRuntime", "runtimeExecutable", "providerInvoked"],
+          "required": [
+            "schemaVersion",
+            "ok",
+            "settings",
+            "savedWorkspace",
+            "willStartRuntime",
+            "runtimeExecutable",
+            "providerInvoked"
+          ],
           "properties": {
             "schemaVersion": { "const": 1 },
             "ok": { "const": true },
             "settings": {
               "type": "object",
-              "required": ["projectRoot", "runtime", "allowedRuntimes", "memoryMb", "sessionMemoryMb", "maxActive"],
+              "required": [
+                "projectRoot",
+                "runtime",
+                "allowedRuntimes",
+                "memoryMb",
+                "sessionMemoryMb",
+                "maxActive"
+              ],
               "properties": {
                 "projectRoot": { "type": "string" },
                 "configFile": { "type": "string" },
                 "runtime": { "type": "string" },
-                "allowedRuntimes": { "type": "array", "items": { "type": "string" } },
+                "allowedRuntimes": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
                 "memoryMb": { "type": "integer", "minimum": 128 },
                 "sessionMemoryMb": { "type": "integer", "minimum": 32 },
                 "maxActive": { "type": "integer", "minimum": 1 },
@@ -1780,7 +1933,12 @@
               },
               "additionalProperties": false
             },
-            "savedWorkspace": { "anyOf": [{ "$ref": "#/$defs/tuiStartupState" }, { "type": "null" }] },
+            "savedWorkspace": {
+              "anyOf": [
+                { "$ref": "#/$defs/tuiStartupState" },
+                { "type": "null" }
+              ]
+            },
             "willStartRuntime": { "type": "boolean" },
             "runtimeExecutable": { "$ref": "#/$defs/nullableString" },
             "providerInvoked": { "const": false }
@@ -1794,7 +1952,19 @@
       "anyOf": [
         {
           "type": "object",
-          "required": ["schemaVersion", "ok", "checkpoint", "projectRoot", "providerInvoked", "runtimeRestarted", "inputReplayed", "observedNativeProcesses", "status", "hint", "commands"],
+          "required": [
+            "schemaVersion",
+            "ok",
+            "checkpoint",
+            "projectRoot",
+            "providerInvoked",
+            "runtimeRestarted",
+            "inputReplayed",
+            "observedNativeProcesses",
+            "status",
+            "hint",
+            "commands"
+          ],
           "properties": {
             "schemaVersion": { "const": 1 },
             "ok": { "const": true },
@@ -1804,8 +1974,21 @@
             "runtimeRestarted": { "const": false },
             "inputReplayed": { "const": false },
             "observedNativeProcesses": { "const": false },
-            "status": { "enum": ["not-started", "manual-inspection", "creating", "starting", "view-pending", "ready", "paused", "stopped"] },
-            "phase": { "enum": ["creating", "starting", "view-pending", "ready"] },
+            "status": {
+              "enum": [
+                "not-started",
+                "manual-inspection",
+                "creating",
+                "starting",
+                "view-pending",
+                "ready",
+                "paused",
+                "stopped"
+              ]
+            },
+            "phase": {
+              "enum": ["creating", "starting", "view-pending", "ready"]
+            },
             "groupFile": { "type": "string" },
             "generation": { "type": "string" },
             "hint": { "type": "string" },

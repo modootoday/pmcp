@@ -77,10 +77,16 @@ the agent&#39;s runtime before they start. The same holds for <code>pmcp heavy -
 <h2 id="send-a-message-to-one-session">Send a message to one session</h2>
 <p>With <code>[sessions.mailbox]</code> declared, address a session by id, alias, role or linked worktree:</p>
 <pre><code>pmcp sessions send --to alias:reviewer --subject review &quot;Please check the config change&quot;
-pmcp sessions send --to worktree:.claude/worktrees/docs --wake &quot;Rebase onto main&quot;
-pmcp sessions inbox</code></pre>
-<p><code>--wake</code> also starts a turn in an idle recipient through Claude Code&#39;s inbox, opencode&#39;s
-server, or pmcp-pty. A Codex session opened with <code>pmcp harness history wake-open</code> uses
+pmcp sessions send --to worktree:.claude/worktrees/docs &quot;Rebase onto main&quot;
+pmcp sessions inbox
+pmcp sessions sent</code></pre>
+<p>A message to named recipients also starts a turn in each idle one through Claude Code&#39;s
+inbox, opencode&#39;s server, or pmcp-pty; <code>--no-wake</code> leaves it for the recipient&#39;s next event,
+and a message to <code>all</code> wakes only with <code>--wake</code>. A recipient mid-turn is not interrupted.
+<code>--to</code> also takes the short id <code>pmcp sessions status</code> prints. <code>pmcp sessions sent</code> shows,
+for each message you sent, whether each recipient has it queued, deferred, held, refused, woken, delivered or
+acknowledged, and <code>pmcp sessions status</code> shows each session&#39;s unread and unacknowledged
+mail with the age of the oldest. A Codex session opened with <code>pmcp harness history wake-open</code> uses
 a private pmcp-pty Codex queue. Address it by desk path to keep the same destination
 across a runtime switch. This mailbox is for sessions of one repository; the <a href="/mailbox/">local mailbox</a>
 serves actors with their own credentials.</p>

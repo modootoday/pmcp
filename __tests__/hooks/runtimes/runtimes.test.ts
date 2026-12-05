@@ -20,6 +20,7 @@ describe("claude adapter on recorded 2.1.303 payloads", () => {
     expect(input.session).toEqual({
       id: payload["session_id"],
       turnId: payload["prompt_id"],
+      permissionMode: payload["permission_mode"],
     });
   });
 

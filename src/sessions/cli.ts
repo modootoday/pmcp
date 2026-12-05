@@ -18,6 +18,8 @@ async function run(context: CommandContext): Promise<number> {
     return (await import("./cli/status.js")).status(context);
   if (context.args.flags.has("json") && !JSON_VERBS.includes(verb))
     throw new ArgumentError(`--json works with ${JSON_VERBS.join(", ")}`);
+  if (verb === "sent")
+    return (await import("./cli/mailbox-sent.js")).sent(context);
   if (["send", "inbox", "ack", "reply"].includes(verb)) {
     const mailbox = await import("./cli/mailbox.js");
     if (verb === "send") return mailbox.send(context);

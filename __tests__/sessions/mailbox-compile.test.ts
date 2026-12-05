@@ -27,6 +27,24 @@ describe("[sessions.mailbox] compiles into the hook policy", () => {
     });
   });
 
+  // 0.44.3 compiled an unset wake (and wake = false) to no key; unset must still give no key,
+  // so policy.json and its pmcp.lock hash stay byte-identical across the upgrade.
+  it("compiles an unset wake to the same policy as before, and wake = false as an opt-out", () => {
+    const unset = compile({ mailbox: { ttl_minutes: 90 } });
+    expect(unset.policy?.sessions.mailbox).toEqual({
+      enabled: true,
+      ttlMinutes: 90,
+      maxDelivered: 5,
+      audit: true,
+    });
+    expect(
+      compile({ mailbox: { wake: false } }).policy?.sessions.mailbox,
+    ).toMatchObject({ wake: false });
+    expect(
+      compile({ mailbox: { wake: true } }).policy?.sessions.mailbox,
+    ).toMatchObject({ wake: true });
+  });
+
   it("leaves the policy unchanged without the table or with enabled = false", () => {
     for (const sessions of [
       { registry: {} },

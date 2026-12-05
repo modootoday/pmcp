@@ -107,9 +107,9 @@ export function readMailbox(raw: unknown): MailboxSettings {
           ),
         }
       : {}),
-    // Only when on, so mailboxes without wake keep the same compiled policy and hash.
-    ...(flag(mailbox["wake"], "[sessions.mailbox] wake", false)
-      ? { wake: true }
+    // Only when set, so mailboxes without the key keep the same compiled policy and hash.
+    ...(mailbox["wake"] !== undefined
+      ? { wake: flag(mailbox["wake"], "[sessions.mailbox] wake", true) }
       : {}),
     ...(events !== undefined ? { events } : {}),
   };

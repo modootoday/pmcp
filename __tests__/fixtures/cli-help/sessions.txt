@@ -16,6 +16,8 @@ pmcp sessions
                  them)
     ack          Acknowledge messages by id
     reply        Answer a message
+    sent         Where each recipient is with the messages you sent: queued,
+                 woken, delivered or acked
 
   Run pmcp sessions <subcommand> --help for one subcommand's usage.
 
@@ -26,14 +28,17 @@ pmcp sessions
                       Default: the agent session this runs in; operator only
                       from the operator's terminal.
     --to <selector>   Message recipients: all, session:<id>, alias:<name>,
-                      role:<name> or worktree:<path> (desk:<path> also works).
-                      Repeatable.
+                      role:<name> or worktree:<path> (desk:<path> also works),
+                      or a session id as status prints it. Repeatable.
     --subject <text>  Message subject.
     --ttl <minutes>   Minutes until the message expires; default
                       [sessions.mailbox] ttl_minutes.
     --once            Mark the message a one-time request, not a standing rule.
-    --wake            Also start a turn in idle recipients where the runtime
-                      allows it (Claude, opencode).
+    --wake            Also wake for a message to all, or despite
+                      [sessions.mailbox] wake = false. A message to named
+                      recipients wakes them by default.
+    --no-wake         Do not start a turn in idle recipients; the mail waits for
+                      their next event.
     --reply-to <id>   The message this one answers.
     --session <id>    Whose inbox: the session id that reads, sends or
                       acknowledges.

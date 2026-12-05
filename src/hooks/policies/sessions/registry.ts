@@ -98,12 +98,16 @@ export const registry: Policy<object> = {
     const wake = input.session.wakeUrl
       ? { wakeUrl: input.session.wakeUrl }
       : {};
+    const mode = input.session.permissionMode
+      ? { permissionMode: input.session.permissionMode }
+      : {};
     const record = ctx.store.registry.upsert(session, {
       ...fields(input),
       ...runtimeField,
       ...pid,
       ...policy,
       ...wake,
+      ...mode,
       ...clearStalePty,
       ...hosted,
     });

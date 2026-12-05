@@ -60,6 +60,7 @@ export function statusLines(
   leaseNames: readonly string[],
   current?: CurrentHooks,
   wakeable?: (record: LiveRecord) => string | null,
+  mail?: (record: LiveRecord) => string,
 ): string[] {
   const lines: string[] = [];
   const pause = store.pause.read();
@@ -96,8 +97,10 @@ export function statusLines(
     const wake = transport ? ` wake:${transport}` : "";
     const location =
       record.branch || (record.worktree ? basename(record.worktree) : "-");
+    const waitingMail = mail?.(record);
+    const mailPart = waitingMail ? ` ${waitingMail}` : "";
     lines.push(
-      `${nameOf(record).padEnd(12)} ${String(record.status ?? "").padEnd(8)}${waiting}${runtime}${wake} ${location} ${record.lastAction ?? ""}`.trimEnd(),
+      `${nameOf(record).padEnd(12)} ${String(record.status ?? "").padEnd(8)}${waiting}${runtime}${wake} ${location}${mailPart} ${record.lastAction ?? ""}`.trimEnd(),
     );
   }
   if (current) {

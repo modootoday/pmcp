@@ -683,19 +683,21 @@ agents under another user, where a token file only you can read keeps them out.
 Addressed messages between sessions, and between you and them. A missing table leaves
 the mailbox off; a declared one, even empty, turns it on.
 
-| Key             | Type     | Default                                                    | Meaning                                                                                                                                |
-| --------------- | -------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`       | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                     |
-| `ttl_minutes`   | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                       |
-| `max_delivered` | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                            |
-| `audit`         | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                            |
-| `wake`          | bool     | `false`                                                    | Wake idle recipients on every send, as `--wake` does for one message.                                                                  |
-| `events`        | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt). |
+| Key             | Type     | Default                                                    | Meaning                                                                                                                                  |
+| --------------- | -------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`       | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                       |
+| `ttl_minutes`   | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                         |
+| `max_delivered` | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                              |
+| `audit`         | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                              |
+| `wake`          | bool     | unset                                                      | Unset, a message to named recipients wakes them and one to `all` does not. `true` wakes on every send; `false` wakes only with `--wake`. |
+| `events`        | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt).   |
 
 Each message is one file, `<state>/messages/<id>.json`, created atomically and
 never rewritten: `id`, `from` (session and alias), `to`, `subject`, `body`,
 `createdAt`, `expiresAt`, `replyTo`, `once`. `to` lists selectors: `all`,
-`session:<id>` (a prefix of at least eight characters works), `alias:<name>`,
+`session:<id>` (a prefix of at least eight characters works, and `send` also
+takes the bare short id `pmcp sessions status` prints; a prefix two recorded
+sessions share is refused), `alias:<name>`,
 `role:<name>` (a `[sessions.roles]` name or the agent type), or `worktree:<path>`
 (a linked worktree's path, or its directory name; `desk:<path>` is an older
 spelling that still works). A message to `all` reaches the
@@ -718,17 +720,34 @@ echo "longer body" | pmcp sessions send --to all -
 pmcp sessions inbox [--session <id>] [--all] [--json]
 pmcp sessions ack <id>... [--session <id>]
 pmcp sessions reply <id> "Done"
-pmcp sessions send --wake --to alias:reviewer "CI is green again"
+pmcp sessions send --no-wake --to alias:reviewer "No hurry: read at your next turn"
+pmcp sessions sent
 pmcp sessions sweep
 ```
 
-A recipient that is idle sees mail only at its next event. With `--wake`, or
-`wake = true` in the table, `send` and `reply` also start a turn in each idle
-recipient whose runtime allows it, and the woken session's hooks then deliver
+Without a wake, an idle recipient sees mail only at its next event. A `send` or
+`reply` to named recipients (any selector but `all`) therefore also starts a turn
+in each idle recipient whose runtime allows it; `--no-wake`, or `wake = false` in
+the table, leaves the mail for the next event. A message to `all` wakes only with
+`--wake` or `wake = true`. A recipient in the middle of a turn is not interrupted:
+pmcp-pty defers the turn until it is idle, and a session outside it that its hooks
+recorded as working gets no post at all (outcome `deferred`); its hooks deliver the
+mail at their next event. One recorded as working with no hook event for ten
+minutes, such as after an interrupted turn, is woken as an idle one.
+The woken session's hooks then deliver
 the mail as usual; the wake itself carries only a count, the subjects and one
 exact command to run, `pmcp sessions inbox --session <id>`. Each attempt is an
 audit line (`woken`, with the transport and channel), and `pmcp doctor` shows
-each live session's last wake.
+each live session's last wake. The wake line `send` prints names the target's
+state as the runtime reports it (for example `idle`, `shell` or `busy`), or
+`held for approval` (below). `pmcp sessions sent [<id>]` reads the audit and the
+inbox markers back: for each message you sent, each recipient is `queued`,
+`deferred` (busy, not posted), `held` or `refused` (the Claude session holds the
+wake for approval or refuses it, so no turn started), `woken`, `delivered` (its
+hook showed the message) or `acked`, with the time of each; the wake time and
+outcome are those of the latest attempt. `pmcp sessions status` adds, per live session, how many messages it has
+not been shown (`unread`) and not acknowledged (`unacked`), with the age of the
+oldest.
 
 - Any runtime hosted by pmcp-pty: the session-start hook records the host's
   socket, session and instance from `PMCP_PTY_*` when the host is the
@@ -746,9 +765,13 @@ each live session's last wake.
 - Claude Code: through the session's documented
   [cross-session inbox](https://code.claude.com/docs/en/cross-session-messaging),
   found in `~/.claude/sessions/<pid>.json`, which pmcp only reads. The target's
-  own inbound controls apply: a session in `bypassPermissions` without
-  `crossSessionInbound = "accept"` holds the wake for approval, and a wake can
-  approve nothing.
+  own inbound controls apply: a session in `bypassPermissions` holds the wake for
+  approval unless your user settings (`~/.claude/settings.json`) set
+  `"crossSessionInbound": "accept"`; a project setting cannot accept. A held
+  wake is dropped after 5 minutes, and a wake can approve nothing. The hooks
+  record each Claude session's permission mode, so `send` says `held for
+approval` and `pmcp doctor` warns about such a live session; pmcp never
+  edits the setting.
 - OpenCode: `POST /session/<id>/prompt_async` on the server the session runs
   on, which the generated plugin records; HTTP basic auth from
   `OPENCODE_SERVER_PASSWORD` (user `OPENCODE_SERVER_USERNAME`, default

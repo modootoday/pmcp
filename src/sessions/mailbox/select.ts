@@ -1,7 +1,7 @@
 import { basename, resolve } from "node:path";
 
 import { checkoutOf, outerCheckoutOf } from "../checkout.js";
-import type { Message, Recipient } from "../types.js";
+import type { Message, Recipient, SessionRecord } from "../types.js";
 
 const LINKED_WORKTREE =
   /(?:^|[/\\])\.claude[/\\]worktrees[/\\]([^/\\]+)[/\\]?$/u;
@@ -16,7 +16,7 @@ export function checkSelector(selector: string): string {
   const [kind, value] = splitSelector(selector);
   if (!(KINDS as readonly string[]).includes(kind) || !value)
     throw new Error(
-      `--to ${selector}: use all, session:<id>, alias:<name>, role:<name> or worktree:<path>`,
+      `--to ${selector}: use all, session:<id>, alias:<name>, role:<name>, worktree:<path> or a recorded session's id as pmcp sessions status prints it`,
     );
   return selector;
 }
@@ -98,6 +98,21 @@ export function sentBy(message: Message, recipient: Recipient): boolean {
 export function inboxKey(recipient: { session?: string; alias?: string }) {
   if (recipient.session) return recipient.session.replace(/[^\w-]/gu, "_");
   return `@${(recipient.alias ?? "operator").replace(/[^\w.-]/gu, "_")}`;
+}
+
+// The recipient a registry record stands for, as wakes, status and receipts see it.
+export function recipientOfRecord(record: SessionRecord): Recipient {
+  const roles = Array.isArray(record["roles"])
+    ? (record["roles"] as string[])
+    : [];
+  return {
+    key: inboxKey({ session: record.session }),
+    session: record.session,
+    ...(record.alias ? { alias: record.alias } : {}),
+    roles,
+    ...(record.worktree ? { worktree: mailWorktree(record.worktree) } : {}),
+    ...(record.startedAt ? { since: record.startedAt } : {}),
+  };
 }
 
 // Linked worktrees share one durable ack key across runtime swaps.

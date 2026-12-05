@@ -37,6 +37,7 @@ export function normalize(
   const turnId = text(raw["prompt_id"]);
   const lastMessage = text(raw["last_assistant_message"]);
   const prompt = text(raw["prompt"]);
+  const permissionMode = text(raw["permission_mode"]);
   return {
     contract: 2,
     runtime: "claude",
@@ -45,6 +46,7 @@ export function normalize(
       id: text(raw["session_id"]) ?? "",
       ...(agentType ? { agentType } : {}),
       ...(turnId ? { turnId } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
     },
     cwd,
     projectRoot,
