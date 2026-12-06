@@ -1,6 +1,6 @@
 {
   "name": "pmcp-runtime",
-  "version": "0.46.0",
+  "version": "0.47.0",
   "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
   "author": { "name": "modootoday" },
   "license": "Elastic-2.0",
