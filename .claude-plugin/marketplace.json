@@ -445,13 +445,13 @@
     },
     {
       "name": "pmcp",
-      "version": "0.45.0",
+      "version": "0.46.0",
       "description": "Find package skills and use native runtime project configuration.",
       "source": "./plugins/pmcp"
     },
     {
       "name": "pmcp-runtime",
-      "version": "0.45.0",
+      "version": "0.46.0",
       "description": "Deterministic lifecycle and tool telemetry hooks for pmcp-pty and pmcp-tui across Claude Code, Codex CLI, Gemini CLI, Antigravity, Grok CLI, and OpenCode.",
       "source": "./plugins/pmcp-runtime"
     },
