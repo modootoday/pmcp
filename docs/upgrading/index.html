@@ -56,6 +56,11 @@ it: a lease-wrapped install (<code>pmcp heavy</code>) only warns about an unknow
 <code>[host.lease]</code> key from 0.30.1 on, and any other place still refuses one. From 0.32.0
 on, a refused key in a checkout whose <code>package.json</code> pins a newer pmcp than the one
 running says so and names the install to run.</p>
+<h2 id="from-046-to-047">From 0.46 to 0.47</h2>
+<p><strong><code>escalate_to</code> takes an alias.</strong> Besides a role name, <code>[sessions.mailbox]</code> <code>escalate_to</code>
+accepts <code>role:&lt;name&gt;</code> or <code>alias:&lt;name&gt;</code>. A role is held only by a subagent of that type, so a
+main session acting as orchestrator is reached with <code>alias:&lt;its alias&gt;</code>. A bare name still means
+a role. 0.46 refuses the new forms, so pin 0.47 in every checkout before setting one.</p>
 <h2 id="from-045-to-046">From 0.45 to 0.46</h2>
 <p><strong>Undelivered direct mail is followed up by default.</strong> A direct message that a live
 recipient has not been shown after 5 minutes wakes that recipient once more, and after 30

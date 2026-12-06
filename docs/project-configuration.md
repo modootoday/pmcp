@@ -683,17 +683,17 @@ agents under another user, where a token file only you can read keeps them out.
 Addressed messages between sessions, and between you and them. A missing table leaves
 the mailbox off; a declared one, even empty, turns it on.
 
-| Key              | Type     | Default                                                    | Meaning                                                                                                                                                            |
-| ---------------- | -------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `enabled`        | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                                                 |
-| `ttl_minutes`    | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                                                   |
-| `max_delivered`  | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                                                        |
-| `audit`          | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                                                        |
-| `wake`           | bool     | unset                                                      | Unset, a message to named recipients wakes them and one to `all` does not. `true` wakes on every send; `false` wakes only with `--wake`.                           |
-| `events`         | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt).                             |
-| `rewake_after`   | number   | `5`                                                        | Minutes after which an undelivered direct message wakes each recipient not yet shown it once more; `0` disables.                                                   |
-| `escalate_after` | number   | `30`                                                       | Minutes after which the sender and the `escalate_to` role get one notice per recipient still not shown it, at least `rewake_after` after the rewake; `0` disables. |
-| `escalate_to`    | string   | `"orchestrator"`                                           | The role (`role:<name>`) that gets the escalation notices besides the sender.                                                                                      |
+| Key              | Type     | Default                                                    | Meaning                                                                                                                                                                      |
+| ---------------- | -------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `enabled`        | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                                                           |
+| `ttl_minutes`    | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                                                             |
+| `max_delivered`  | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                                                                  |
+| `audit`          | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                                                                  |
+| `wake`           | bool     | unset                                                      | Unset, a message to named recipients wakes them and one to `all` does not. `true` wakes on every send; `false` wakes only with `--wake`.                                     |
+| `events`         | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt).                                       |
+| `rewake_after`   | number   | `5`                                                        | Minutes after which an undelivered direct message wakes each recipient not yet shown it once more; `0` disables.                                                             |
+| `escalate_after` | number   | `30`                                                       | Minutes after which the sender and the `escalate_to` role get one notice per recipient still not shown it, at least `rewake_after` after the rewake; `0` disables.           |
+| `escalate_to`    | string   | `"orchestrator"`                                           | Who gets the escalation notices besides the sender: a role name, `role:<name>`, or `alias:<name>` (a main session holds no role, so an orchestrator desk is named by alias). |
 
 Each message is one file, `<state>/messages/<id>.json`, created atomically and
 never rewritten: `id`, `from` (session and alias), `to`, `subject`, `body`,
@@ -772,7 +772,7 @@ wake was deferred. `wake = false` turns the rewake off, and a message sent with
 `escalate_after` minutes old and the rewake is at least `rewake_after` minutes
 past (or off), pmcp sends one notice, from `pmcp mailbox` with the subject
 `undelivered mail: <target>`, to the sender when it was a session and to
-`role:<escalate_to>`, naming the target, the message id and its age (audit line
+`escalate_to` (a bare name is `role:<name>`), naming the target, the message id and its age (audit line
 `escalated`). A message that no live session matches and nobody was shown gets
 one notice after `escalate_after`, with the subject
 `undelivered mail: no live session matches <selectors>`. Notices carry

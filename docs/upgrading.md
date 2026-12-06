@@ -15,6 +15,13 @@ it: a lease-wrapped install (`pmcp heavy`) only warns about an unknown top-level
 on, a refused key in a checkout whose `package.json` pins a newer pmcp than the one
 running says so and names the install to run.
 
+## From 0.46 to 0.47
+
+**`escalate_to` takes an alias.** Besides a role name, `[sessions.mailbox]` `escalate_to`
+accepts `role:<name>` or `alias:<name>`. A role is held only by a subagent of that type, so a
+main session acting as orchestrator is reached with `alias:<its alias>`. A bare name still means
+a role. 0.46 refuses the new forms, so pin 0.47 in every checkout before setting one.
+
 ## From 0.45 to 0.46
 
 **Undelivered direct mail is followed up by default.** A direct message that a live

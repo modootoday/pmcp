@@ -588,7 +588,7 @@ the mailbox off; a declared one, even empty, turns it on.</p>
 <tr><td><code>events</code></td><td>string[]</td><td><code>[&quot;session_start&quot;, &quot;prompt&quot;, &quot;before_tool&quot;, &quot;after_tool&quot;]</code></td><td>Hook events the mailbox listens on; <code>[&quot;session_start&quot;, &quot;prompt&quot;]</code> avoids per-tool hooks (mid-turn messages arrive on the next prompt).</td></tr>
 <tr><td><code>rewake_after</code></td><td>number</td><td><code>5</code></td><td>Minutes after which an undelivered direct message wakes each recipient not yet shown it once more; <code>0</code> disables.</td></tr>
 <tr><td><code>escalate_after</code></td><td>number</td><td><code>30</code></td><td>Minutes after which the sender and the <code>escalate_to</code> role get one notice per recipient still not shown it, at least <code>rewake_after</code> after the rewake; <code>0</code> disables.</td></tr>
-<tr><td><code>escalate_to</code></td><td>string</td><td><code>&quot;orchestrator&quot;</code></td><td>The role (<code>role:&lt;name&gt;</code>) that gets the escalation notices besides the sender.</td></tr></tbody></table></div>
+<tr><td><code>escalate_to</code></td><td>string</td><td><code>&quot;orchestrator&quot;</code></td><td>Who gets the escalation notices besides the sender: a role name, <code>role:&lt;name&gt;</code>, or <code>alias:&lt;name&gt;</code> (a main session holds no role, so an orchestrator desk is named by alias).</td></tr></tbody></table></div>
 <p>Each message is one file, <code>&lt;state&gt;/messages/&lt;id&gt;.json</code>, created atomically and
 never rewritten: <code>id</code>, <code>from</code> (session and alias), <code>to</code>, <code>subject</code>, <code>body</code>,
 <code>createdAt</code>, <code>expiresAt</code>, <code>replyTo</code>, <code>once</code>, <code>wake: false</code> when the send
@@ -660,7 +660,7 @@ wake was deferred. <code>wake = false</code> turns the rewake off, and a message
 <code>escalate_after</code> minutes old and the rewake is at least <code>rewake_after</code> minutes
 past (or off), pmcp sends one notice, from <code>pmcp mailbox</code> with the subject
 <code>undelivered mail: &lt;target&gt;</code>, to the sender when it was a session and to
-<code>role:&lt;escalate_to&gt;</code>, naming the target, the message id and its age (audit line
+<code>escalate_to</code> (a bare name is <code>role:&lt;name&gt;</code>), naming the target, the message id and its age (audit line
 <code>escalated</code>). A message that no live session matches and nobody was shown gets
 one notice after <code>escalate_after</code>, with the subject
 <code>undelivered mail: no live session matches &lt;selectors&gt;</code>. Notices carry

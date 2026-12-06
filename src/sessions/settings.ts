@@ -139,9 +139,12 @@ function readFollowup(
   const escalateTo = mailbox["escalate_to"];
   if (
     escalateTo !== undefined &&
-    (typeof escalateTo !== "string" || !/^[\w.-]+$/u.test(escalateTo))
+    (typeof escalateTo !== "string" ||
+      !/^(?:(?:role|alias):)?[\w.-]+$/u.test(escalateTo))
   )
-    throw new Error("[sessions.mailbox] escalate_to must be a role name");
+    throw new Error(
+      "[sessions.mailbox] escalate_to must be a role name, role:<name> or alias:<name>",
+    );
   checkOrder(
     activeRewake(mailbox, rewakeAfter),
     escalateAfter ?? FOLLOWUP_DEFAULTS.escalateAfter,

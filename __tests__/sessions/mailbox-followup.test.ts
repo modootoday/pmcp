@@ -137,6 +137,18 @@ describe("[sessions.mailbox] follow-up keys", () => {
     expect(() => readMailbox({ escalate_to: 3 })).toThrow(
       "[sessions.mailbox] escalate_to must be a role name",
     );
+    expect(() => readMailbox({ escalate_to: "session:abc" })).toThrow(
+      "escalate_to must be a role name, role:<name> or alias:<name>",
+    );
+  });
+
+  it("takes a role: or alias: selector as escalate_to", () => {
+    expect(readMailbox({ escalate_to: "alias:tweak" }).escalateTo).toBe(
+      "alias:tweak",
+    );
+    expect(readMailbox({ escalate_to: "role:lead" }).escalateTo).toBe(
+      "role:lead",
+    );
   });
 
   it("orders only the steps that run, and keeps a set step within ttl_minutes", () => {
@@ -232,6 +244,18 @@ describe("following up undelivered direct mail", () => {
       (await followupTick(store, hooks, at(message, 45))).escalated,
     ).toEqual([]);
     expect(events(message.id)).toEqual(["sent", "rewoken", "escalated"]);
+  });
+
+  it("sends the notice to an alias: escalate_to, which a main session can hold", async () => {
+    const settings = { ...MAILBOX_ON, escalateTo: "alias:tweak" };
+    const { store, hooks, notices, send, at } = fleet(settings, "tweak");
+    const message = send([`session:${TARGET}`]);
+    await followupTick(store, hooks, at(message, 6));
+    await followupTick(store, hooks, at(message, 31));
+    expect(notices[0]!.to).toEqual([`session:${SENDER}`, "alias:tweak"]);
+    expect(
+      store.mailbox.inbox(recipientOfRecord(store.registry.get(LEAD)!)),
+    ).toHaveLength(1);
   });
 
   it("never follows up an escalation notice, even one nobody was shown", async () => {

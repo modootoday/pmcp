@@ -37,16 +37,23 @@ function problemOf(entry: RosterEntry | undefined, message: Message) {
   };
 }
 
-// To the sender when it was a session, and to the escalation role; without an entry no live
-// session matches the message at all.
+// A bare escalate_to is a role; a main session holds none, so alias: reaches an orchestrator desk.
+function escalationSelector(escalateTo: string): string {
+  if (escalateTo.includes(":")) return escalateTo;
+  return `role:${escalateTo}`;
+}
+
+// To the sender when it was a session, and to escalate_to; without an entry no live session
+// matches the message at all.
 export function escalationOf(
   message: Message,
   entry: RosterEntry | undefined,
-  role: string,
+  escalateTo: string,
   now: number,
 ): SendInput {
   const sender = message.from.session;
-  const to = [...(sender ? [`session:${sender}`] : []), `role:${role}`];
+  const target = escalationSelector(escalateTo);
+  const to = [...(sender ? [`session:${sender}`] : []), target];
   const problem = problemOf(entry, message);
   const about = message.subject ? ` (${message.subject})` : "";
   return {
