@@ -1385,6 +1385,8 @@
           "replyTo": { "type": "string" },
           "once": { "type": "boolean" },
           "broadcastId": { "type": "string" },
+          "wake": { "const": false },
+          "kind": { "const": "escalation" },
           "acked": { "type": "boolean" }
         }
       }
@@ -1423,6 +1425,35 @@
                 "deliveredAt": { "type": "string" },
                 "ackedAt": { "type": "string" }
               }
+            }
+          }
+        }
+      }
+    },
+    "sessions-tick": {
+      "type": "object",
+      "required": ["rewoken", "escalated"],
+      "properties": {
+        "rewoken": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "to"],
+            "properties": {
+              "id": { "type": "string" },
+              "to": { "type": "string" }
+            }
+          }
+        },
+        "escalated": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "to", "notice"],
+            "properties": {
+              "id": { "type": "string" },
+              "to": { "type": "string" },
+              "notice": { "type": "string" }
             }
           }
         }

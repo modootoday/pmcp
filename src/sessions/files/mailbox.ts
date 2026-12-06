@@ -7,11 +7,17 @@ import {
   readFileSync,
   rmSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
 import { asArchivedMessage, asMessage } from "../mailbox/format.js";
+import {
+  ANYONE_KEY,
+  isReservedKey,
+  reachKeysOf,
+} from "../mailbox/reach-keys.js";
 import { ackKeyOf, addressedTo, sentBy } from "../mailbox/select.js";
 import type {
   ArchivedMessage,
@@ -22,13 +28,17 @@ import type {
 } from "../types.js";
 import { auditLinesFor } from "./audit.js";
 import { readJson } from "./json.js";
-import { markerTime, receiptsOf } from "./receipts.js";
+import { markersOf, markerTime, receiptsOf } from "./receipts.js";
+import { stampDue } from "./tick-stamp.js";
 
 const ID = /^\d{13}-[0-9a-f]{8}$/u;
-const SAFE_KEY = /^@?[\w.-]+$/u;
+const SAFE_KEY = /^[@+]?[\w.-]+$/u;
 const ARCHIVE_FILE = /^(\d{4})-(\d{2})\.jsonl$/u;
 const DEFAULT_ARCHIVE_DAYS = 30;
 const DAY_MS = 86_400_000;
+
+const MARKER_KINDS = ["ack", "delivered", "rewoken", "escalated"] as const;
+type MarkerKind = (typeof MARKER_KINDS)[number];
 
 const SAME_BURST_MS = 1000;
 let lastCreated = 0;
@@ -48,6 +58,7 @@ export function mailboxPaths(dir: string) {
     inbox: join(dir, "inbox"),
     archive: join(dir, "archive"),
     audit: join(dir, "messages.jsonl"),
+    tick: join(dir, "mailbox-tick.stamp"),
   };
 }
 
@@ -55,10 +66,16 @@ export function mailboxPaths(dir: string) {
 // empty markers under <state>/inbox/<key>/, expired messages archive to <state>/archive/YYYY-MM.jsonl,
 // and <state>/messages.jsonl is an append-only audit.
 export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
-  const { messages, inbox, archive, audit: auditPath } = mailboxPaths(dir);
+  const {
+    messages,
+    inbox,
+    archive,
+    audit: auditPath,
+    tick,
+  } = mailboxPaths(dir);
   const archiveDays = settings.archiveDays ?? DEFAULT_ARCHIVE_DAYS;
   const pathOf = (id: string) => join(messages, `${id}.json`);
-  const marker = (key: string, id: string, kind: "ack" | "delivered") => {
+  const marker = (key: string, id: string, kind: MarkerKind) => {
     if (!SAFE_KEY.test(key) || !ID.test(id))
       throw new Error(`invalid mailbox key ${key} or id ${id}`);
     return join(inbox, key, `${id}.${kind}`);
@@ -109,9 +126,21 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
     }
     return false;
   };
+  // Marks the selectors that name the recipient, so the follow-up sees them answered.
+  const markReach = (
+    id: string,
+    recipient: Recipient,
+    kind: "delivered" | "ack",
+  ) => {
+    const message = get(id);
+    if (!message) return;
+    for (const key of reachKeysOf(message, recipient))
+      touch(marker(key, id, kind));
+  };
   const ackHolders = (id: string): string[] => {
     if (!existsSync(inbox)) return [];
     return readdirSync(inbox)
+      .filter((key) => !isReservedKey(key))
       .filter((key) => existsSync(join(inbox, key, `${id}.ack`)))
       .sort();
   };
@@ -184,7 +213,7 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
     rmSync(pathOf(message.id), { force: true });
     if (existsSync(inbox))
       for (const key of readdirSync(inbox))
-        for (const kind of ["ack", "delivered"])
+        for (const kind of MARKER_KINDS)
           rmSync(join(inbox, key, `${message.id}.${kind}`), { force: true });
     audit(event, { id: message.id });
   };
@@ -210,6 +239,8 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
           ...(input.replyTo ? { replyTo: input.replyTo } : {}),
           once: input.once === true,
           ...(input.broadcastId ? { broadcastId: input.broadcastId } : {}),
+          ...(input.wake === false ? { wake: false as const } : {}),
+          ...(input.kind ? { kind: input.kind } : {}),
         };
         const temporary = `${pathOf(id)}.${process.pid}.tmp`;
         writeFileSync(temporary, `${JSON.stringify(message, null, 2)}\n`, {
@@ -239,18 +270,23 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
           !ackedFor(recipient, message.id),
       ),
     delivered: (key, id) => existsSync(marker(key, id, "delivered")),
-    markDelivered(key, ids) {
-      for (const id of ids)
+    markDelivered(key, ids, recipient) {
+      for (const id of ids) {
         if (touch(marker(key, id, "delivered")))
           audit("delivered", { id, to: key });
+        if (recipient) markReach(id, recipient, "delivered");
+      }
     },
     acked,
     ackedFor,
-    ack(key, ids, session) {
+    ack(key, ids, session, recipient) {
       const done = ids.filter((id) => get(id) !== null);
-      for (const id of done)
+      for (const id of done) {
         if (touch(marker(key, id, "ack")))
           audit("acked", { id, by: key, ...(session ? { session } : {}) });
+        if (!session && !recipient) touch(marker(ANYONE_KEY, id, "ack"));
+        if (session && recipient) markReach(id, recipient, "ack");
+      }
       return done;
     },
     receipts: (id) => (ID.test(id) ? receiptsOf(inbox, id) : []),
@@ -284,5 +320,21 @@ export function filesMailbox(dir: string, settings: MailboxSettings): Mailbox {
     },
     record: (event, fields) => audit(event, fields),
     history: (ids) => auditLinesFor(auditPath, ids),
+    claim(key, id, event, at) {
+      const path = marker(key, id, event);
+      if (!touch(path)) return false;
+      if (at !== undefined) utimesSync(path, at / 1000, at / 1000);
+      return true;
+    },
+    claimedAt(key, id, event) {
+      const at = markerTime(marker(key, id, event));
+      if (at === undefined) return undefined;
+      // utimes takes seconds, so the claim time comes back a fraction of a millisecond off.
+      return Math.round(at);
+    },
+    unclaim: (key, id, event) =>
+      rmSync(marker(key, id, event), { force: true }),
+    markers: () => markersOf(inbox),
+    tickDue: (everyMs, now = Date.now()) => stampDue(tick, everyMs, now),
   };
 }

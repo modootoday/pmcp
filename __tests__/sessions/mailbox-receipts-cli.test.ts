@@ -69,12 +69,13 @@ describe("pmcp sessions send to a named recipient", () => {
   });
 
   it("does not wake with --no-wake, a message to all, or wake = false", async (t) => {
-    const { data, run, live } = project(t);
+    const { data, run, live, store } = project(t);
     live(KIT);
     const quiet = await data(
       ...["sessions", "send", "--no-wake", "--to", "alias:kit", "hi"],
     );
     expect(quiet).not.toHaveProperty("wake");
+    expect(store.mailbox.get(quiet.id)?.wake).toBe(false);
     expect(
       await data("sessions", "send", "--to", "all", "hi"),
     ).not.toHaveProperty("wake");

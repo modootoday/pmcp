@@ -15,6 +15,28 @@ it: a lease-wrapped install (`pmcp heavy`) only warns about an unknown top-level
 on, a refused key in a checkout whose `package.json` pins a newer pmcp than the one
 running says so and names the install to run.
 
+## From 0.45 to 0.46
+
+**Undelivered direct mail is followed up by default.** A direct message that a live
+recipient has not been shown after 5 minutes wakes that recipient once more, and after 30
+minutes (and at least 5 minutes after that rewake) its sender and `role:orchestrator` get
+one notice from `pmcp mailbox` naming the target; a message no live session matches gets
+one notice too. The hooks start `pmcp sessions tick` in the background for this, at most
+once a minute per project; for a project where every session is idle, run
+`pmcp sessions tick` from a host timer. A message sent with `--no-wake` is never woken
+again; it is stored with a new `wake: false` field, which `send --json` does not print.
+Notices carry a new `kind: "escalation"` field. The first tick after the upgrade also
+follows up mail sent before it: each live direct message older than `escalate_after`, up to
+`ttl_minutes` back, and not shown to that recipient can produce one notice per recipient. Mail to an alias,
+role or desk that was shown before the upgrade is not yet marked as answered for the
+selector, so a session that has restarted since counts as not shown. To skip such mail,
+acknowledge it with 0.46 from the operator's shell (`pmcp sessions ack <id>`), or set
+`escalate_after = 0` until it expires; the first tick runs within a minute of the first
+hook event after the upgrade. To turn either step off set `rewake_after = 0` or `escalate_after = 0` under
+`[sessions.mailbox]`; `escalate_to` names another role. These keys are new: pin 0.46 in
+every checkout that reads the `pmcp.toml` before setting one (see the first section). A
+project that leaves them unset keeps its compiled policy hash.
+
 ## From 0.44 to 0.45
 
 **`pmcp sessions send` and `reply` wake named recipients by default.** A message to any

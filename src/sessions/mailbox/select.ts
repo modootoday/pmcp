@@ -55,12 +55,17 @@ function before(message: Message, recipient: Recipient): boolean {
   return Date.parse(message.createdAt) < Date.parse(recipient.since);
 }
 
-export function addressedTo(message: Message, recipient: Recipient): boolean {
-  return message.to.some(
+// The selectors of the message that name this recipient.
+export function selectorsFor(message: Message, recipient: Recipient): string[] {
+  return message.to.filter(
     (selector) =>
       matches(selector, recipient) &&
       !(selector === "all" && before(message, recipient)),
   );
+}
+
+export function addressedTo(message: Message, recipient: Recipient): boolean {
+  return selectorsFor(message, recipient).length > 0;
 }
 
 // The registry records the checkout of the session's cwd, which is a submodule while the
@@ -83,13 +88,21 @@ export function deskAlias(worktree?: string): string | undefined {
 
 // The sender never receives its own message, even one sent to all.
 export function sentBy(message: Message, recipient: Recipient): boolean {
+  return sentByDesk(message, recipient, deskAlias(recipient.worktree));
+}
+
+// sentBy with the recipient's desk alias already known, for callers that ask many times.
+export function sentByDesk(
+  message: Message,
+  recipient: Recipient,
+  recipientDesk: string | undefined,
+): boolean {
   const { session, alias, desk } = message.from;
   if (session && session === recipient.session) return true;
   if (alias && recipient.session) {
     const bare = alias.replace(/^session:/u, "");
     if (bare && recipient.session.startsWith(bare)) return true;
   }
-  const recipientDesk = deskAlias(recipient.worktree);
   if (desk && (desk === recipientDesk || desk === recipient.alias)) return true;
   return !!alias && (alias === recipient.alias || alias === recipientDesk);
 }

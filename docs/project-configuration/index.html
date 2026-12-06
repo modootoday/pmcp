@@ -585,10 +585,15 @@ the mailbox off; a declared one, even empty, turns it on.</p>
 <tr><td><code>max_delivered</code></td><td>number</td><td><code>5</code></td><td>At most this many new messages are shown at once, plus a count of the rest.</td></tr>
 <tr><td><code>audit</code></td><td>bool</td><td><code>true</code></td><td>Append a line per sent, delivered, acked and expired event.</td></tr>
 <tr><td><code>wake</code></td><td>bool</td><td>unset</td><td>Unset, a message to named recipients wakes them and one to <code>all</code> does not. <code>true</code> wakes on every send; <code>false</code> wakes only with <code>--wake</code>.</td></tr>
-<tr><td><code>events</code></td><td>string[]</td><td><code>[&quot;session_start&quot;, &quot;prompt&quot;, &quot;before_tool&quot;, &quot;after_tool&quot;]</code></td><td>Hook events the mailbox listens on; <code>[&quot;session_start&quot;, &quot;prompt&quot;]</code> avoids per-tool hooks (mid-turn messages arrive on the next prompt).</td></tr></tbody></table></div>
+<tr><td><code>events</code></td><td>string[]</td><td><code>[&quot;session_start&quot;, &quot;prompt&quot;, &quot;before_tool&quot;, &quot;after_tool&quot;]</code></td><td>Hook events the mailbox listens on; <code>[&quot;session_start&quot;, &quot;prompt&quot;]</code> avoids per-tool hooks (mid-turn messages arrive on the next prompt).</td></tr>
+<tr><td><code>rewake_after</code></td><td>number</td><td><code>5</code></td><td>Minutes after which an undelivered direct message wakes each recipient not yet shown it once more; <code>0</code> disables.</td></tr>
+<tr><td><code>escalate_after</code></td><td>number</td><td><code>30</code></td><td>Minutes after which the sender and the <code>escalate_to</code> role get one notice per recipient still not shown it, at least <code>rewake_after</code> after the rewake; <code>0</code> disables.</td></tr>
+<tr><td><code>escalate_to</code></td><td>string</td><td><code>&quot;orchestrator&quot;</code></td><td>The role (<code>role:&lt;name&gt;</code>) that gets the escalation notices besides the sender.</td></tr></tbody></table></div>
 <p>Each message is one file, <code>&lt;state&gt;/messages/&lt;id&gt;.json</code>, created atomically and
 never rewritten: <code>id</code>, <code>from</code> (session and alias), <code>to</code>, <code>subject</code>, <code>body</code>,
-<code>createdAt</code>, <code>expiresAt</code>, <code>replyTo</code>, <code>once</code>. <code>to</code> lists selectors: <code>all</code>,
+<code>createdAt</code>, <code>expiresAt</code>, <code>replyTo</code>, <code>once</code>, <code>wake: false</code> when the send
+woke no one (<code>--no-wake</code>, a message to <code>all</code>, or <code>wake = false</code>), and
+<code>kind: &quot;escalation&quot;</code> on the follow-up&#39;s notices. <code>to</code> lists selectors: <code>all</code>,
 <code>session:&lt;id&gt;</code> (a prefix of at least eight characters works, and <code>send</code> also
 takes the bare short id <code>pmcp sessions status</code> prints; a prefix two recorded
 sessions share is refused), <code>alias:&lt;name&gt;</code>,
@@ -637,6 +642,39 @@ hook showed the message) or <code>acked</code>, with the time of each; the wake 
 outcome are those of the latest attempt. <code>pmcp sessions status</code> adds, per live session, how many messages it has
 not been shown (<code>unread</code>) and not acknowledged (<code>unacked</code>), with the age of the
 oldest.</p>
+<p>A direct message (any selector but <code>all</code>, and not a broadcast) that a live
+recipient has still not been shown is followed up. Each selector is answered on
+its own. An <code>alias:</code>, <code>role:</code> or <code>worktree:</code> selector is answered once any
+session it names was shown or acknowledged the message, and the answer outlives
+that session, so one restarted under the same name is not owed it again. For a
+role this means one holder seeing the message is enough for every holder. A
+<code>session:</code> selector is answered per session. In a message to <code>alias:docs</code> and
+<code>role:orchestrator</code>, a delivery to the orchestrator leaves <code>docs</code> owed. An
+acknowledgement from a session the message does not name, or from outside a
+session under <code>--by &lt;name&gt;</code>, answers nothing; the operator&#39;s own
+<code>pmcp sessions ack</code> in their shell ends the follow-up for every recipient. After <code>rewake_after</code> minutes
+pmcp wakes that recipient once more (audit line <code>rewoken</code>, then the usual
+<code>woken</code>). That is the only rewake, even when the recipient was busy and the
+wake was deferred. <code>wake = false</code> turns the rewake off, and a message sent with
+<code>--no-wake</code> is never woken again, only escalated. Once the message is
+<code>escalate_after</code> minutes old and the rewake is at least <code>rewake_after</code> minutes
+past (or off), pmcp sends one notice, from <code>pmcp mailbox</code> with the subject
+<code>undelivered mail: &lt;target&gt;</code>, to the sender when it was a session and to
+<code>role:&lt;escalate_to&gt;</code>, naming the target, the message id and its age (audit line
+<code>escalated</code>). A message that no live session matches and nobody was shown gets
+one notice after <code>escalate_after</code>, with the subject
+<code>undelivered mail: no live session matches &lt;selectors&gt;</code>. Notices carry
+<code>kind: &quot;escalation&quot;</code>, which no <code>send</code> sets, and are never followed up
+themselves. Each step happens once per message and recipient, however many
+processes run it; a notice that could not be sent is tried again by a later
+tick (audit line <code>escalate-failed</code>). A set <code>rewake_after</code> or <code>escalate_after</code>
+may not exceed <code>ttl_minutes</code>. A delivery or an acknowledgement ends the
+follow-up, as above.</p>
+<p>Follow-ups run only when something ticks. The hooks start <code>pmcp sessions tick</code> in
+the background at most once a minute per project, when a step is owed, and never
+wait for it, so they cover a project while any of its sessions runs hooks. To
+cover a project where every session is idle, run <code>pmcp sessions tick</code> in the
+project from a host timer, such as a cron line or a systemd timer every minute.</p>
 <ul>
 <li>Any runtime hosted by pmcp-pty: the session-start hook records the host&#39;s
 socket, session and instance from <code>PMCP_PTY_*</code> when the host is the

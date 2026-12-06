@@ -86,7 +86,10 @@ and a message to <code>all</code> wakes only with <code>--wake</code>. A recipie
 <code>--to</code> also takes the short id <code>pmcp sessions status</code> prints. <code>pmcp sessions sent</code> shows,
 for each message you sent, whether each recipient has it queued, deferred, held, refused, woken, delivered or
 acknowledged, and <code>pmcp sessions status</code> shows each session&#39;s unread and unacknowledged
-mail with the age of the oldest. A Codex session opened with <code>pmcp harness history wake-open</code> uses
+mail with the age of the oldest. A direct message a recipient has still not been shown
+after five minutes wakes it once more, and after thirty minutes you and the <code>orchestrator</code>
+role get one notice naming that recipient (<code>rewake_after</code>, <code>escalate_after</code> and <code>escalate_to</code>
+under <a href="/project-configuration/#sessions"><code>[sessions.mailbox]</code></a>). A Codex session opened with <code>pmcp harness history wake-open</code> uses
 a private pmcp-pty Codex queue. Address it by desk path to keep the same destination
 across a runtime switch. This mailbox is for sessions of one repository; the <a href="/mailbox/">local mailbox</a>
 serves actors with their own credentials.</p>

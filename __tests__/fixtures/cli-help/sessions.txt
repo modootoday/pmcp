@@ -18,6 +18,7 @@ pmcp sessions
     reply        Answer a message
     sent         Where each recipient is with the messages you sent: queued,
                  woken, delivered or acked
+    tick         Follow up undelivered direct mail once
 
   Run pmcp sessions <subcommand> --help for one subcommand's usage.
 

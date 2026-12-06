@@ -67,6 +67,32 @@ async function wakeOne(
   };
 }
 
+// Wakes one live recipient of the message and records the attempt as a woken audit line.
+export async function wakeSession(
+  store: SessionStore,
+  message: Message,
+  record: LiveRecord,
+  context: WakeEnv,
+): Promise<WakeResult> {
+  const recipient = recipientOfRecord(record);
+  const mail = store.mailbox.inbox(recipient);
+  const text = wakeText(record.session, mail, context.pmcp);
+  const result = await wakeOne(record, text, context);
+  const receipt = (result.receipt?.["receipt"] ?? {}) as Record<
+    string,
+    unknown
+  >;
+  store.mailbox.record("woken", {
+    id: message.id,
+    to: recipient.key,
+    outcome: result.outcome,
+    transport: result.transport ?? null,
+    ...(receipt["channel"] ? { channel: receipt["channel"] } : {}),
+    detail: result.detail,
+  });
+  return result;
+}
+
 // Wakes each live session the message is addressed to, once, and records each attempt.
 export async function wakeRecipients(
   store: SessionStore,
@@ -78,22 +104,7 @@ export async function wakeRecipients(
     const recipient = recipientOfRecord(record);
     if (!addressedTo(message, recipient) || sentBy(message, recipient))
       continue;
-    const mail = store.mailbox.inbox(recipient);
-    const text = wakeText(record.session, mail, context.pmcp);
-    const result = await wakeOne(record, text, context);
-    const receipt = (result.receipt?.["receipt"] ?? {}) as Record<
-      string,
-      unknown
-    >;
-    store.mailbox.record("woken", {
-      id: message.id,
-      to: recipient.key,
-      outcome: result.outcome,
-      transport: result.transport ?? null,
-      ...(receipt["channel"] ? { channel: receipt["channel"] } : {}),
-      detail: result.detail,
-    });
-    results.push(result);
+    results.push(await wakeSession(store, message, record, context));
   }
   return results;
 }

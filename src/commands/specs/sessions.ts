@@ -13,6 +13,7 @@ export const SESSION_VERBS = [
   "ack",
   "reply",
   "sent",
+  "tick",
 ] as const;
 
 // Verbs that print data and so accept --json.
@@ -23,6 +24,7 @@ export const JSON_VERBS: readonly string[] = [
   "ack",
   "reply",
   "sent",
+  "tick",
 ];
 
 export const sessionsSpec: CommandSpec = {
@@ -142,6 +144,13 @@ export const sessionsSpec: CommandSpec = {
         "pmcp sessions sent [<id>] [--limit <n>] [--session <id>] [--by <name>] [--json]",
       options: ["limit", "session", "by", "config", "json"],
       examples: ["pmcp sessions sent", "pmcp sessions sent 01J9Z --json"],
+    },
+    {
+      name: "tick",
+      describe: "Follow up undelivered direct mail once",
+      usage: "pmcp sessions tick [--json]",
+      options: ["config", "json"],
+      examples: ["pmcp sessions tick"],
     },
   ],
   defaultSubcommand: "status",

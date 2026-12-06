@@ -1,5 +1,6 @@
 import { projectStateDir } from "./state-dir.js";
 import { createFilesStore } from "./files-store.js";
+import { FOLLOWUP_DEFAULTS } from "./mailbox/followup-settings.js";
 import type { MailboxSettings, SessionStore } from "./types.js";
 import {
   leaseFilesFor,
@@ -46,6 +47,9 @@ const MAILBOX_KEYS = [
   "archive_days",
   "wake",
   "events",
+  "rewake_after",
+  "escalate_after",
+  "escalate_to",
 ];
 
 export function readMailboxEvents(value: unknown): readonly MailboxEvent[] {
@@ -85,13 +89,14 @@ export function readMailbox(raw: unknown): MailboxSettings {
     mailbox["events"] !== undefined
       ? readMailboxEvents(mailbox["events"])
       : undefined;
+  const ttlMinutes = positiveInteger(
+    mailbox["ttl_minutes"],
+    "[sessions.mailbox] ttl_minutes",
+    1440,
+  );
   return {
     enabled: flag(mailbox["enabled"], "[sessions.mailbox] enabled", true),
-    ttlMinutes: positiveInteger(
-      mailbox["ttl_minutes"],
-      "[sessions.mailbox] ttl_minutes",
-      1440,
-    ),
+    ttlMinutes,
     maxDelivered: positiveInteger(
       mailbox["max_delivered"],
       "[sessions.mailbox] max_delivered",
@@ -112,7 +117,67 @@ export function readMailbox(raw: unknown): MailboxSettings {
       ? { wake: flag(mailbox["wake"], "[sessions.mailbox] wake", true) }
       : {}),
     ...(events !== undefined ? { events } : {}),
+    ...readFollowup(mailbox, ttlMinutes),
   };
+}
+
+function minutesKey(
+  mailbox: Readonly<Record<string, unknown>>,
+  key: string,
+): number | undefined {
+  if (mailbox[key] === undefined) return undefined;
+  return nonNegativeInteger(mailbox[key], `[sessions.mailbox] ${key}`);
+}
+
+// Only the keys that are set, so compiled policy hashes stay unchanged when none is.
+function readFollowup(
+  mailbox: Readonly<Record<string, unknown>>,
+  ttlMinutes: number,
+) {
+  const rewakeAfter = minutesKey(mailbox, "rewake_after");
+  const escalateAfter = minutesKey(mailbox, "escalate_after");
+  const escalateTo = mailbox["escalate_to"];
+  if (
+    escalateTo !== undefined &&
+    (typeof escalateTo !== "string" || !/^[\w.-]+$/u.test(escalateTo))
+  )
+    throw new Error("[sessions.mailbox] escalate_to must be a role name");
+  checkOrder(
+    activeRewake(mailbox, rewakeAfter),
+    escalateAfter ?? FOLLOWUP_DEFAULTS.escalateAfter,
+  );
+  withinTtl("rewake_after", rewakeAfter, ttlMinutes);
+  withinTtl("escalate_after", escalateAfter, ttlMinutes);
+  return {
+    ...(rewakeAfter !== undefined ? { rewakeAfter } : {}),
+    ...(escalateAfter !== undefined ? { escalateAfter } : {}),
+    ...(typeof escalateTo === "string" ? { escalateTo } : {}),
+  };
+}
+
+// wake = false turns the rewake off, so its order against escalate_after no longer matters.
+function activeRewake(
+  mailbox: Readonly<Record<string, unknown>>,
+  rewakeAfter: number | undefined,
+): number {
+  if (mailbox["wake"] === false) return 0;
+  return rewakeAfter ?? FOLLOWUP_DEFAULTS.rewakeAfter;
+}
+
+function checkOrder(rewake: number, escalate: number) {
+  if (rewake === 0 || escalate === 0 || escalate > rewake) return;
+  throw new Error(
+    `[sessions.mailbox] escalate_after (${escalate}) must be greater than rewake_after (${rewake})`,
+  );
+}
+
+// A step set later than ttl_minutes would never run: the message expires first. Defaults are
+// not checked, so a short ttl_minutes set before these keys existed stays valid.
+function withinTtl(key: string, minutes: number | undefined, ttl: number) {
+  if (minutes === undefined || minutes <= ttl) return;
+  throw new Error(
+    `[sessions.mailbox] ${key} (${minutes}) must not exceed ttl_minutes (${ttl})`,
+  );
 }
 
 function table(

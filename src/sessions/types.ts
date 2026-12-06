@@ -111,6 +111,10 @@ export interface Message {
   readonly once: boolean;
   // Set when the message carries a broadcast, so broadcast.json readers stay in step.
   readonly broadcastId?: string;
+  // Set only when the send did not wake, such as --no-wake; the follow-up then never rewakes.
+  readonly wake?: false;
+  // Set by the follow-up on its own notices alone, so it never follows them up in turn.
+  readonly kind?: "escalation";
 }
 
 export interface ArchivedMessage extends Message {
@@ -144,7 +148,15 @@ export interface MailboxSettings {
   readonly archiveDays?: number;
   // true wakes on every send, broadcasts too; false stops the default wake of direct messages.
   readonly wake?: boolean;
+  // Minutes until an undelivered direct message is woken once more (0 disables; default 5).
+  readonly rewakeAfter?: number;
+  // Minutes until the sender and the escalation role hear of it (0 disables; default 30).
+  readonly escalateAfter?: number;
+  // The role that hears of undelivered mail besides its sender (default orchestrator).
+  readonly escalateTo?: string;
 }
+
+export type FollowupEvent = "rewoken" | "escalated";
 
 // One line of messages.jsonl: when, which event (sent, woken, delivered, acked, expired, ...).
 export interface AuditLine {
@@ -163,6 +175,8 @@ export interface SendInput {
   readonly replyTo?: string;
   readonly once?: boolean;
   readonly broadcastId?: string;
+  readonly wake?: false;
+  readonly kind?: "escalation";
 }
 
 export interface Mailbox {
@@ -178,7 +192,12 @@ export interface Mailbox {
   // Unexpired, unacked messages addressed to the recipient and not sent by it.
   inbox(recipient: Recipient, now?: number): Message[];
   delivered(key: string, id: string): boolean;
-  markDelivered(key: string, ids: readonly string[]): void;
+  // With the recipient, also marks the non-session selectors that name it as answered.
+  markDelivered(
+    key: string,
+    ids: readonly string[],
+    recipient?: Recipient,
+  ): void;
   acked(key: string, id: string): boolean;
   // Checks session key, durable linked-worktree desk key, and archived ackedBy records.
   ackedFor(
@@ -187,7 +206,14 @@ export interface Mailbox {
     message?: Message | ArchivedMessage,
   ): boolean;
   // session names who acknowledged when the key is a shared desk key; it goes to the audit only.
-  ack(key: string, ids: readonly string[], session?: string): string[];
+  // With neither session nor recipient (the operator) it ends the follow-up for everyone; with a
+  // session and the recipient it marks the non-session selectors that name it.
+  ack(
+    key: string,
+    ids: readonly string[],
+    session?: string,
+    recipient?: Recipient,
+  ): string[];
   // Per inbox key that holds a marker for the message: when it was delivered and acknowledged.
   receipts(id: string): Receipt[];
   // Messages addressed to the recipient that it acknowledged at or after the given time.
@@ -198,4 +224,15 @@ export interface Mailbox {
   record(event: string, fields: Readonly<Record<string, unknown>>): void;
   // The audit lines about these message ids, oldest first; empty when the audit is off.
   history(ids: ReadonlySet<string>): AuditLine[];
+  // True for the one caller that first claims this follow-up for this key and message; the
+  // claim is dated at, so a later step can tell how long ago it happened.
+  claim(key: string, id: string, event: FollowupEvent, at?: number): boolean;
+  // When the claim was made, or undefined when there is none.
+  claimedAt(key: string, id: string, event: FollowupEvent): number | undefined;
+  // Withdraws a claim whose step failed, so a later tick tries again.
+  unclaim(key: string, id: string, event: FollowupEvent): void;
+  // Every marker as <key>/<id>.<kind>, read in one pass over the inbox directories.
+  markers(): ReadonlySet<string>;
+  // True at most once per interval across processes; the caller then runs the follow-up tick.
+  tickDue(everyMs: number, now?: number): boolean;
 }

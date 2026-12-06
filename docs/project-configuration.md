@@ -683,18 +683,23 @@ agents under another user, where a token file only you can read keeps them out.
 Addressed messages between sessions, and between you and them. A missing table leaves
 the mailbox off; a declared one, even empty, turns it on.
 
-| Key             | Type     | Default                                                    | Meaning                                                                                                                                  |
-| --------------- | -------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`       | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                       |
-| `ttl_minutes`   | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                         |
-| `max_delivered` | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                              |
-| `audit`         | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                              |
-| `wake`          | bool     | unset                                                      | Unset, a message to named recipients wakes them and one to `all` does not. `true` wakes on every send; `false` wakes only with `--wake`. |
-| `events`        | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt).   |
+| Key              | Type     | Default                                                    | Meaning                                                                                                                                                            |
+| ---------------- | -------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `enabled`        | bool     | `true`                                                     | `false` keeps the table but turns the mailbox off.                                                                                                                 |
+| `ttl_minutes`    | number   | `1440`                                                     | Default lifetime of a message; `--ttl` overrides it per message.                                                                                                   |
+| `max_delivered`  | number   | `5`                                                        | At most this many new messages are shown at once, plus a count of the rest.                                                                                        |
+| `audit`          | bool     | `true`                                                     | Append a line per sent, delivered, acked and expired event.                                                                                                        |
+| `wake`           | bool     | unset                                                      | Unset, a message to named recipients wakes them and one to `all` does not. `true` wakes on every send; `false` wakes only with `--wake`.                           |
+| `events`         | string[] | `["session_start", "prompt", "before_tool", "after_tool"]` | Hook events the mailbox listens on; `["session_start", "prompt"]` avoids per-tool hooks (mid-turn messages arrive on the next prompt).                             |
+| `rewake_after`   | number   | `5`                                                        | Minutes after which an undelivered direct message wakes each recipient not yet shown it once more; `0` disables.                                                   |
+| `escalate_after` | number   | `30`                                                       | Minutes after which the sender and the `escalate_to` role get one notice per recipient still not shown it, at least `rewake_after` after the rewake; `0` disables. |
+| `escalate_to`    | string   | `"orchestrator"`                                           | The role (`role:<name>`) that gets the escalation notices besides the sender.                                                                                      |
 
 Each message is one file, `<state>/messages/<id>.json`, created atomically and
 never rewritten: `id`, `from` (session and alias), `to`, `subject`, `body`,
-`createdAt`, `expiresAt`, `replyTo`, `once`. `to` lists selectors: `all`,
+`createdAt`, `expiresAt`, `replyTo`, `once`, `wake: false` when the send
+woke no one (`--no-wake`, a message to `all`, or `wake = false`), and
+`kind: "escalation"` on the follow-up's notices. `to` lists selectors: `all`,
 `session:<id>` (a prefix of at least eight characters works, and `send` also
 takes the bare short id `pmcp sessions status` prints; a prefix two recorded
 sessions share is refused), `alias:<name>`,
@@ -748,6 +753,41 @@ hook showed the message) or `acked`, with the time of each; the wake time and
 outcome are those of the latest attempt. `pmcp sessions status` adds, per live session, how many messages it has
 not been shown (`unread`) and not acknowledged (`unacked`), with the age of the
 oldest.
+
+A direct message (any selector but `all`, and not a broadcast) that a live
+recipient has still not been shown is followed up. Each selector is answered on
+its own. An `alias:`, `role:` or `worktree:` selector is answered once any
+session it names was shown or acknowledged the message, and the answer outlives
+that session, so one restarted under the same name is not owed it again. For a
+role this means one holder seeing the message is enough for every holder. A
+`session:` selector is answered per session. In a message to `alias:docs` and
+`role:orchestrator`, a delivery to the orchestrator leaves `docs` owed. An
+acknowledgement from a session the message does not name, or from outside a
+session under `--by <name>`, answers nothing; the operator's own
+`pmcp sessions ack` in their shell ends the follow-up for every recipient. After `rewake_after` minutes
+pmcp wakes that recipient once more (audit line `rewoken`, then the usual
+`woken`). That is the only rewake, even when the recipient was busy and the
+wake was deferred. `wake = false` turns the rewake off, and a message sent with
+`--no-wake` is never woken again, only escalated. Once the message is
+`escalate_after` minutes old and the rewake is at least `rewake_after` minutes
+past (or off), pmcp sends one notice, from `pmcp mailbox` with the subject
+`undelivered mail: <target>`, to the sender when it was a session and to
+`role:<escalate_to>`, naming the target, the message id and its age (audit line
+`escalated`). A message that no live session matches and nobody was shown gets
+one notice after `escalate_after`, with the subject
+`undelivered mail: no live session matches <selectors>`. Notices carry
+`kind: "escalation"`, which no `send` sets, and are never followed up
+themselves. Each step happens once per message and recipient, however many
+processes run it; a notice that could not be sent is tried again by a later
+tick (audit line `escalate-failed`). A set `rewake_after` or `escalate_after`
+may not exceed `ttl_minutes`. A delivery or an acknowledgement ends the
+follow-up, as above.
+
+Follow-ups run only when something ticks. The hooks start `pmcp sessions tick` in
+the background at most once a minute per project, when a step is owed, and never
+wait for it, so they cover a project while any of its sessions runs hooks. To
+cover a project where every session is idle, run `pmcp sessions tick` in the
+project from a host timer, such as a cron line or a systemd timer every minute.
 
 - Any runtime hosted by pmcp-pty: the session-start hook records the host's
   socket, session and instance from `PMCP_PTY_*` when the host is the

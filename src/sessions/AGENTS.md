@@ -16,6 +16,9 @@ Rules for session state. Package rules: ../../AGENTS.md. Hook rules: ../hooks/AG
   are CLI only.
 - Git facts on the hook path are read from files (checkout.ts), not by running git.
 - State lives outside the repository, in the project state directory or [sessions].state_dir.
-- Mailbox messages (messages/<id>.json) are created once by link and never rewritten; delivery
-  and acknowledgement are empty markers under inbox/<key>/, and messages.jsonl is append-only.
-  A delivery never acknowledges; only pmcp sessions ack does.
+- Mailbox messages (messages/<id>.json) are created once by link and never rewritten; delivery,
+  acknowledgement and follow-up claims (rewoken, escalated) are empty markers under inbox/<key>/,
+  and messages.jsonl is append-only. A delivery never acknowledges; only pmcp sessions ack does.
+  Keys starting with + (mailbox/reach-keys.ts) belong to no session: receipts and ackedBy skip them.
+- The hooks start the mailbox follow-up (pmcp sessions tick) as a detached child at most once a
+  minute (mailbox-tick.stamp); they never wait for it, and the follow-up itself runs only in that child.

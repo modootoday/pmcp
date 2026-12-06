@@ -56,6 +56,26 @@ it: a lease-wrapped install (<code>pmcp heavy</code>) only warns about an unknow
 <code>[host.lease]</code> key from 0.30.1 on, and any other place still refuses one. From 0.32.0
 on, a refused key in a checkout whose <code>package.json</code> pins a newer pmcp than the one
 running says so and names the install to run.</p>
+<h2 id="from-045-to-046">From 0.45 to 0.46</h2>
+<p><strong>Undelivered direct mail is followed up by default.</strong> A direct message that a live
+recipient has not been shown after 5 minutes wakes that recipient once more, and after 30
+minutes (and at least 5 minutes after that rewake) its sender and <code>role:orchestrator</code> get
+one notice from <code>pmcp mailbox</code> naming the target; a message no live session matches gets
+one notice too. The hooks start <code>pmcp sessions tick</code> in the background for this, at most
+once a minute per project; for a project where every session is idle, run
+<code>pmcp sessions tick</code> from a host timer. A message sent with <code>--no-wake</code> is never woken
+again; it is stored with a new <code>wake: false</code> field, which <code>send --json</code> does not print.
+Notices carry a new <code>kind: &quot;escalation&quot;</code> field. The first tick after the upgrade also
+follows up mail sent before it: each live direct message older than <code>escalate_after</code>, up to
+<code>ttl_minutes</code> back, and not shown to that recipient can produce one notice per recipient. Mail to an alias,
+role or desk that was shown before the upgrade is not yet marked as answered for the
+selector, so a session that has restarted since counts as not shown. To skip such mail,
+acknowledge it with 0.46 from the operator&#39;s shell (<code>pmcp sessions ack &lt;id&gt;</code>), or set
+<code>escalate_after = 0</code> until it expires; the first tick runs within a minute of the first
+hook event after the upgrade. To turn either step off set <code>rewake_after = 0</code> or <code>escalate_after = 0</code> under
+<code>[sessions.mailbox]</code>; <code>escalate_to</code> names another role. These keys are new: pin 0.46 in
+every checkout that reads the <code>pmcp.toml</code> before setting one (see the first section). A
+project that leaves them unset keeps its compiled policy hash.</p>
 <h2 id="from-044-to-045">From 0.44 to 0.45</h2>
 <p><strong><code>pmcp sessions send</code> and <code>reply</code> wake named recipients by default.</strong> A message to any
 selector but <code>all</code> now starts a turn in each idle recipient whose runtime can be woken, as

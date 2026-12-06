@@ -1,6 +1,8 @@
 import { noticeOf } from "../../../sessions/mailbox/format.js";
 import { inboxKey, mailWorktree } from "../../../sessions/mailbox/select.js";
 import { pmcpCommand } from "../../../sessions/projector-cli.js";
+import { startTick } from "../../../sessions/mailbox/tick-start.js";
+import { tickIfDue } from "../../../sessions/mailbox/tick-trigger.js";
 import { ptyRef } from "../../../sessions/wake/pty-ref.js";
 import type { Recipient } from "../../../sessions/types.js";
 import type { HookInput } from "../../contract.js";
@@ -76,6 +78,17 @@ function heldForWake(
   return !wake;
 }
 
+// The follow-up of undelivered mail runs in its own process, so it never delays or fails a hook.
+function followUp(input: HookInput, ctx: PolicyContext<MailboxOptions>): void {
+  try {
+    tickIfDue(ctx.store, input.projectRoot, startTick);
+  } catch (error) {
+    ctx.log.error("mailbox follow-up failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 // Delivers each unacknowledged message to a session once; a later event notices only messages
 // that arrived since. Delivery is recorded, never taken as an acknowledgement. Context a runtime
 // does not show at this event is held by dispatch for the next one that does.
@@ -106,6 +119,7 @@ export const mailbox: Policy<MailboxOptions> = {
   evaluate(input, ctx) {
     const box = ctx.store.mailbox;
     if (!input.session.id || !box.settings.enabled) return pass;
+    followUp(input, ctx);
     if (!ctx.options.events.includes(input.event as MailboxEvent)) return pass;
     if (heldForWake(input, ctx)) return pass;
     const recipient = recipientOf(input, ctx);
@@ -117,6 +131,7 @@ export const mailbox: Policy<MailboxOptions> = {
     box.markDelivered(
       recipient.key,
       fresh.map((message) => message.id),
+      recipient,
     );
     const broadcasts = fresh
       .map((message) => message.broadcastId)

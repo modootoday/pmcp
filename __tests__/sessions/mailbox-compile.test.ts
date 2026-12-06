@@ -45,6 +45,23 @@ describe("[sessions.mailbox] compiles into the hook policy", () => {
     ).toMatchObject({ wake: true });
   });
 
+  it("compiles the follow-up keys only when they are set", () => {
+    expect(
+      compile({
+        mailbox: { rewake_after: 10, escalate_after: 60, escalate_to: "lead" },
+      }).policy?.sessions.mailbox,
+    ).toMatchObject({ rewakeAfter: 10, escalateAfter: 60, escalateTo: "lead" });
+    expect(
+      compile({ mailbox: { rewake_after: 0 } }).policy?.sessions.mailbox,
+    ).toEqual({
+      enabled: true,
+      ttlMinutes: 1440,
+      maxDelivered: 5,
+      audit: true,
+      rewakeAfter: 0,
+    });
+  });
+
   it("leaves the policy unchanged without the table or with enabled = false", () => {
     for (const sessions of [
       { registry: {} },

@@ -173,6 +173,8 @@ it("matches what each command with a published schema prints", async (t) => {
   const sent = await data("sessions", "sent", "--session", "s1");
   expect(validate("sessions-sent", sent)).toEqual([]);
   expect(sent).toHaveLength(1);
+  const ticked = await data("sessions", "tick");
+  expect(validate("sessions-tick", ticked)).toEqual([]);
   const owned = printed["owners"] as { paths: { owners: unknown[] }[] };
   expect(owned.paths[0]!.owners).toHaveLength(1);
   expect((printed["doctor"] as { features?: unknown }).features).toBeDefined();

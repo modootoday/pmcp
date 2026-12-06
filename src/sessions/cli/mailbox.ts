@@ -145,6 +145,7 @@ async function sent(
   const desk = deskAlias(me.worktree);
   const subject = one(context.args, "subject");
   const ttlMinutes = ttlOf(context);
+  const wanted = wakeWanted(to, ask, store.mailbox.settings);
   const message = store.mailbox.send({
     from: {
       ...(me.session ? { session: me.session } : {}),
@@ -157,8 +158,8 @@ async function sent(
     ...(ttlMinutes ? { ttlMinutes } : {}),
     ...(replyTo ? { replyTo } : {}),
     once: context.args.flags.has("once"),
+    ...(wanted ? {} : { wake: false as const }),
   });
-  const wanted = wakeWanted(message.to, ask, store.mailbox.settings);
   const home = context.env["HOME"] ?? homedir();
   const woken = wanted
     ? await wakeRecipients(store, message, {
@@ -171,13 +172,15 @@ async function sent(
         ),
       })
     : [];
+  // send --json keeps its old shape: wake is the list of results, absent when nothing woke.
+  const { wake: _stored, ...shown } = message;
   const lines = woken.map(
     (result) =>
       `wake ${result.session.slice(0, 8)} (${result.runtime}) via ${result.transport ?? "none"}: ${result.outcome}; ${result.detail}`,
   );
   print(
     context,
-    wanted ? { ...message, wake: woken } : message,
+    { ...shown, ...(wanted ? { wake: woken } : {}) },
     [`sent ${message.id} to ${message.to.join(", ")}`, ...lines].join("\n"),
   );
   return 0;
@@ -349,7 +352,13 @@ export function ack(context: CommandContext): number {
   if (ids.length === 0)
     throw new ArgumentError("pmcp sessions ack needs message ids");
   const me = caller(context, store);
-  const done = store.mailbox.ack(ackKeyOf(me), ids, me.session);
+  const operator = !me.session && me.alias === OPERATOR;
+  const done = store.mailbox.ack(
+    ackKeyOf(me),
+    ids,
+    me.session,
+    operator ? undefined : me,
+  );
   const missing = ids.filter((id) => !done.includes(id));
   print(
     context,
