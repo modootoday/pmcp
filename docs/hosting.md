@@ -56,6 +56,15 @@ instances reach, such as Redis `INCR` with `PEXPIRE`. `createMemoryRateLimitStor
 default. When `hit` throws, the request is admitted and `onStoreError` is called; set
 `failClosed: true` to answer 503 instead.
 
+Pass `telemetry: { tracer, meter }` to record traces and metrics, typically
+`trace.getTracer("pmcp")` and `metrics.getMeter("pmcp")` from `@opentelemetry/api`. pmcp takes no
+telemetry dependency: the host owns the SDK, exporter and sampling. The handler records a
+`pmcp.http.request` span and the `pmcp.http.requests` counter and `pmcp.http.duration`
+histogram (seconds) by `outcome` and status code, and each MCP tool call as an
+`execute_tool <tool>` span with `pmcp.tool.calls` and `pmcp.tool.duration` by `tool` and
+`outcome` (`ok`, `tool_error`, `error`). Caller ids and skill names are never recorded.
+`createSkillServer` takes the same option for stdio hosts.
+
 An MCP config (`.mcp.json`) is never served as written: every `env` and `headers` value is
 replaced with `<redacted>`, whichever entry reaches the file, and listed digests describe
 the redacted bytes.

@@ -21,6 +21,7 @@ import { registerFindTool } from "./tools/find.js";
 import { registerReadTool } from "./tools/read.js";
 import { registerMailboxTools } from "./tools/mailbox.js";
 import type { MailboxService } from "./mailbox/service.js";
+import { createRecorder, type Recorder } from "./telemetry.js";
 
 export const SERVER_NAME = "pmcp";
 
@@ -49,12 +50,27 @@ export interface SkillMcpOptions extends SkillServerOptions {
   readonly skillsExtension?: SkillsExtensionOptions;
 }
 
+// Wrap registration rather than each tool, so a tool added later is measured without touching it.
+function instrument(server: McpServer, recorder: Recorder): void {
+  const register = server.registerTool.bind(server);
+  server.registerTool = ((name: string, config: unknown, handler: unknown) =>
+    register(
+      name,
+      config as never,
+      ((...args: unknown[]) =>
+        recorder.tool(name, async () =>
+          (handler as (...a: unknown[]) => unknown)(...args),
+        )) as never,
+    )) as typeof server.registerTool;
+}
+
 // Load the catalog lazily so connecting without requests does not pay for discovery.
 export function createSkillServer(options: SkillMcpOptions): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS },
   );
+  if (options.telemetry) instrument(server, createRecorder(options.telemetry));
   const tools = createSkillTools(options);
   registerSkillsExtension(server, tools.skillsReady, options.skillsExtension);
   registerSkillResources(server, tools.skillsReady);

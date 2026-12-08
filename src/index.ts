@@ -102,6 +102,13 @@ export {
 } from "./server.js";
 
 export type { SkillMcpOptions } from "./mcp.js";
+export type {
+  PmcpTelemetry,
+  TelemetryAttributes,
+  TelemetryMeter,
+  TelemetrySpan,
+  TelemetryTracer,
+} from "./telemetry.js";
 export {
   SERVER_NAME,
   SERVER_VERSION,

@@ -26,6 +26,7 @@ import {
 import { createSkillServer } from "./mcp.js";
 import type { SkillServerOptions } from "./server.js";
 import type { MailboxService } from "./mailbox/service.js";
+import { createRecorder } from "./telemetry.js";
 
 export { DEFAULT_MODEL_ID, loadEmbedder } from "./embed.js";
 export { readCatalog } from "./catalog.js";
@@ -33,6 +34,13 @@ export { verifiedRuntimesOf } from "./runtime.js";
 export type { CatalogOptions, SkillEntry } from "./catalog.js";
 export type { Runtime } from "./runtime.js";
 export type { Embedder } from "./find.js";
+export type {
+  PmcpTelemetry,
+  TelemetryAttributes,
+  TelemetryMeter,
+  TelemetrySpan,
+  TelemetryTracer,
+} from "./telemetry.js";
 export {
   createMemoryRateLimitStore,
   DEFAULT_MAX_REQUEST_BYTES,
@@ -203,20 +211,24 @@ export function createSkillHttpHandler(
     });
   };
 
+  const recorder = createRecorder(options.telemetry);
+
+  const guarded = async (request: Request): Promise<Response> => {
+    const wrongHost = checkHost(request, options.allowedHosts);
+    if (wrongHost) return wrongHost;
+    const origin = checkOrigin(
+      request,
+      options.allowedOrigins,
+      options.publicOrigins,
+    );
+    if (origin.kind === "refused") return origin.response;
+    if (origin.kind !== "allowed") return serve(request);
+    if (request.method === "OPTIONS") return preflight(origin.origin);
+    return withHeaders(await serve(request), corsHeaders(origin.origin));
+  };
+
   return {
-    async fetch(request: Request): Promise<Response> {
-      const wrongHost = checkHost(request, options.allowedHosts);
-      if (wrongHost) return wrongHost;
-      const origin = checkOrigin(
-        request,
-        options.allowedOrigins,
-        options.publicOrigins,
-      );
-      if (origin.kind === "refused") return origin.response;
-      if (origin.kind !== "allowed") return serve(request);
-      if (request.method === "OPTIONS") return preflight(origin.origin);
-      return withHeaders(await serve(request), corsHeaders(origin.origin));
-    },
+    fetch: (request: Request) => recorder.http(() => guarded(request)),
     reload(): void {
       all = load(options);
       handlers.clear();

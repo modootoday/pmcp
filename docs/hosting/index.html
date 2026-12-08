@@ -88,6 +88,14 @@ load balancer, pass <code>rateLimit.store</code>: an object with
 instances reach, such as Redis <code>INCR</code> with <code>PEXPIRE</code>. <code>createMemoryRateLimitStore()</code> is the
 default. When <code>hit</code> throws, the request is admitted and <code>onStoreError</code> is called; set
 <code>failClosed: true</code> to answer 503 instead.</p>
+<p>Pass <code>telemetry: { tracer, meter }</code> to record traces and metrics, typically
+<code>trace.getTracer(&quot;pmcp&quot;)</code> and <code>metrics.getMeter(&quot;pmcp&quot;)</code> from <code>@opentelemetry/api</code>. pmcp takes no
+telemetry dependency: the host owns the SDK, exporter and sampling. The handler records a
+<code>pmcp.http.request</code> span and the <code>pmcp.http.requests</code> counter and <code>pmcp.http.duration</code>
+histogram (seconds) by <code>outcome</code> and status code, and each MCP tool call as an
+<code>execute_tool &lt;tool&gt;</code> span with <code>pmcp.tool.calls</code> and <code>pmcp.tool.duration</code> by <code>tool</code> and
+<code>outcome</code> (<code>ok</code>, <code>tool_error</code>, <code>error</code>). Caller ids and skill names are never recorded.
+<code>createSkillServer</code> takes the same option for stdio hosts.</p>
 <p>An MCP config (<code>.mcp.json</code>) is never served as written: every <code>env</code> and <code>headers</code> value is
 replaced with <code>&lt;redacted&gt;</code>, whichever entry reaches the file, and listed digests describe
 the redacted bytes.</p>
