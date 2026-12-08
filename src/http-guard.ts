@@ -127,31 +127,82 @@ export async function capBody(
   });
 }
 
+export interface RateLimitDecision {
+  readonly allowed: boolean;
+
+  readonly retryAfterMs: number;
+}
+
+// Hosts running several instances pass a shared store, so one caller's budget is counted once.
+export interface RateLimitStore {
+  hit(
+    key: string,
+    windowMs: number,
+    limit: number,
+  ): RateLimitDecision | Promise<RateLimitDecision>;
+}
+
 export interface RateLimitOptions {
   readonly perMinute: number;
 
   readonly now?: () => number;
+
+  readonly store?: RateLimitStore;
+
+  // A store outage admits requests by default: losing the limit is better than losing the service.
+  readonly failClosed?: boolean;
+
+  readonly onStoreError?: (error: unknown) => void;
 }
+
+// Sweep at most once a window so expired callers do not accumulate for the life of the process.
+export function createMemoryRateLimitStore(
+  now: () => number = Date.now,
+): RateLimitStore {
+  const windows = new Map<string, { start: number; count: number }>();
+  let swept = now();
+  return {
+    hit(key, windowMs, limit) {
+      const t = now();
+      if (t - swept >= windowMs) {
+        for (const [k, w] of windows)
+          if (t - w.start >= windowMs) windows.delete(k);
+        swept = t;
+      }
+      const window = windows.get(key);
+      if (!window || t - window.start >= windowMs) {
+        windows.set(key, { start: t, count: 1 });
+        return { allowed: true, retryAfterMs: 0 };
+      }
+      window.count += 1;
+      return window.count <= limit
+        ? { allowed: true, retryAfterMs: 0 }
+        : { allowed: false, retryAfterMs: window.start + windowMs - t };
+    },
+  };
+}
+
+const limited = (retryAfterMs: number): Response =>
+  json(
+    429,
+    { error: "rate_limited" },
+    { "retry-after": String(Math.max(Math.ceil(retryAfterMs / 1000), 1)) },
+  );
 
 export function createRateLimiter(
   options: RateLimitOptions,
-): (callerId: string) => Response | undefined {
-  const now = options.now ?? Date.now;
-  const windows = new Map<string, { start: number; count: number }>();
-  return (callerId) => {
-    const t = now();
-    const window = windows.get(callerId);
-    if (!window || t - window.start >= RATE_WINDOW_MS) {
-      windows.set(callerId, { start: t, count: 1 });
-      return undefined;
+): (callerId: string) => Promise<Response | undefined> {
+  const store = options.store ?? createMemoryRateLimitStore(options.now);
+  return async (callerId) => {
+    let decision: RateLimitDecision;
+    try {
+      decision = await store.hit(callerId, RATE_WINDOW_MS, options.perMinute);
+    } catch (error) {
+      options.onStoreError?.(error);
+      return options.failClosed
+        ? json(503, { error: "rate_limit_unavailable" })
+        : undefined;
     }
-    window.count += 1;
-    if (window.count <= options.perMinute) return undefined;
-    const retry = Math.ceil((window.start + RATE_WINDOW_MS - t) / 1000);
-    return json(
-      429,
-      { error: "rate_limited" },
-      { "retry-after": String(Math.max(retry, 1)) },
-    );
+    return decision.allowed ? undefined : limited(decision.retryAfterMs);
   };
 }

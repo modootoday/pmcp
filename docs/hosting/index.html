@@ -81,7 +81,13 @@ repeated warnings in the host and keep local paths out of public responses.</p>
 <tr><td><code>publicOrigins</code></td><td>none</td><td>The server&#39;s own origins as browsers see them, when a proxy ends TLS and the request URL is <code>http://</code>. Without it, a same-site page behind such a proxy gets 403.</td></tr>
 <tr><td><code>allowedHosts</code></td><td>any</td><td>When set, a <code>Host</code> outside the list gets 403 (DNS rebinding).</td></tr>
 <tr><td><code>maxRequestBytes</code></td><td>1 MiB</td><td>A larger body gets 413; a declared length is refused before reading.</td></tr>
-<tr><td><code>rateLimit</code></td><td>off</td><td><code>{ perMinute }</code> per caller id; past it, 429 with <code>retry-after</code>.</td></tr></tbody></table></div>
+<tr><td><code>rateLimit</code></td><td>off</td><td><code>{ perMinute }</code> per caller id; past it, 429 with <code>retry-after</code>. Pass <code>store</code> (see below) to share the count across instances.</td></tr></tbody></table></div>
+<p>The default limit counts in process memory, so each instance keeps its own budget. Behind a
+load balancer, pass <code>rateLimit.store</code>: an object with
+<code>hit(key, windowMs, limit) → { allowed, retryAfterMs }</code> (sync or async) backed by a store all
+instances reach, such as Redis <code>INCR</code> with <code>PEXPIRE</code>. <code>createMemoryRateLimitStore()</code> is the
+default. When <code>hit</code> throws, the request is admitted and <code>onStoreError</code> is called; set
+<code>failClosed: true</code> to answer 503 instead.</p>
 <p>An MCP config (<code>.mcp.json</code>) is never served as written: every <code>env</code> and <code>headers</code> value is
 replaced with <code>&lt;redacted&gt;</code>, whichever entry reaches the file, and listed digests describe
 the redacted bytes.</p>

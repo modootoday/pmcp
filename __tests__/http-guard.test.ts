@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { SkillEntry } from "../src/catalog.js";
-import { createSkillHttpHandler, type SkillHttpOptions } from "../src/http.js";
+import {
+  createMemoryRateLimitStore,
+  createSkillHttpHandler,
+  type RateLimitStore,
+  type SkillHttpOptions,
+} from "../src/http.js";
 
 const ENTRIES: SkillEntry[] = [
   {
@@ -193,5 +198,62 @@ describe("rate limit", () => {
     expect(limited.headers.get("retry-after")).toBe("60");
     t = 60_000;
     expect((await h.fetch(post())).status).toBe(200);
+  });
+
+  it("counts one budget across handlers that share a store", async () => {
+    const t = 0;
+    const store = createMemoryRateLimitStore(() => t);
+    const a = handler({ rateLimit: { perMinute: 1, store } });
+    const b = handler({ rateLimit: { perMinute: 1, store } });
+    expect((await a.fetch(post())).status).toBe(200);
+    expect((await b.fetch(post())).status).toBe(429);
+  });
+
+  it("awaits an asynchronous store", async () => {
+    const store: RateLimitStore = {
+      hit: async () => ({ allowed: false, retryAfterMs: 1500 }),
+    };
+    const limited = await handler({
+      rateLimit: { perMinute: 1, store },
+    }).fetch(post());
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("2");
+  });
+
+  it("admits requests and reports when the store fails", async () => {
+    const errors: unknown[] = [];
+    const store: RateLimitStore = {
+      hit: () => {
+        throw new Error("down");
+      },
+    };
+    const h = handler({
+      rateLimit: { perMinute: 1, store, onStoreError: (e) => errors.push(e) },
+    });
+    expect((await h.fetch(post())).status).toBe(200);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("refuses with 503 when asked to fail closed", async () => {
+    const store: RateLimitStore = {
+      hit: async () => Promise.reject(new Error("down")),
+    };
+    const h = handler({ rateLimit: { perMinute: 1, store, failClosed: true } });
+    expect((await h.fetch(post())).status).toBe(503);
+  });
+});
+
+describe("memory rate limit store", () => {
+  it("forgets callers whose window has ended", async () => {
+    let t = 0;
+    const store = createMemoryRateLimitStore(() => t);
+    store.hit("a", 60_000, 1);
+    expect(await store.hit("a", 60_000, 1)).toEqual({
+      allowed: false,
+      retryAfterMs: 60_000,
+    });
+    t = 60_000;
+    expect((await store.hit("b", 60_000, 1)).allowed).toBe(true);
+    expect((await store.hit("a", 60_000, 1)).allowed).toBe(true);
   });
 });

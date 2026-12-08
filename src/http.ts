@@ -34,8 +34,11 @@ export type { CatalogOptions, SkillEntry } from "./catalog.js";
 export type { Runtime } from "./runtime.js";
 export type { Embedder } from "./find.js";
 export {
+  createMemoryRateLimitStore,
   DEFAULT_MAX_REQUEST_BYTES,
+  type RateLimitDecision,
   type RateLimitOptions,
+  type RateLimitStore,
 } from "./http-guard.js";
 
 export interface SkillHttpSemanticOptions extends Omit<
@@ -182,7 +185,7 @@ export function createSkillHttpHandler(
         },
       });
     }
-    const limited = limit?.(caller.id);
+    const limited = await limit?.(caller.id);
     if (limited) return limited;
     const capped = await capBody(
       request,

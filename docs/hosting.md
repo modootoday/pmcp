@@ -47,7 +47,14 @@ The handler checks requests before they reach MCP:
 | `publicOrigins`   | none    | The server's own origins as browsers see them, when a proxy ends TLS and the request URL is `http://`. Without it, a same-site page behind such a proxy gets 403.                                                                       |
 | `allowedHosts`    | any     | When set, a `Host` outside the list gets 403 (DNS rebinding).                                                                                                                                                                           |
 | `maxRequestBytes` | 1 MiB   | A larger body gets 413; a declared length is refused before reading.                                                                                                                                                                    |
-| `rateLimit`       | off     | `{ perMinute }` per caller id; past it, 429 with `retry-after`.                                                                                                                                                                         |
+| `rateLimit`       | off     | `{ perMinute }` per caller id; past it, 429 with `retry-after`. Pass `store` (see below) to share the count across instances.                                                                                                           |
+
+The default limit counts in process memory, so each instance keeps its own budget. Behind a
+load balancer, pass `rateLimit.store`: an object with
+`hit(key, windowMs, limit) → { allowed, retryAfterMs }` (sync or async) backed by a store all
+instances reach, such as Redis `INCR` with `PEXPIRE`. `createMemoryRateLimitStore()` is the
+default. When `hit` throws, the request is admitted and `onStoreError` is called; set
+`failClosed: true` to answer 503 instead.
 
 An MCP config (`.mcp.json`) is never served as written: every `env` and `headers` value is
 replaced with `<redacted>`, whichever entry reaches the file, and listed digests describe
