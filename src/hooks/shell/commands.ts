@@ -4,7 +4,12 @@ import { isAbsolute, join } from "node:path";
 import type { ShellRedirect, ShellStep } from "../contract.js";
 import type { Command, List, Redirect, Word } from "./parse/ast.js";
 import { parseScript, ShellSyntaxError } from "./parse/parser.js";
-import { GIT_VALUE_OPTIONS, SHELLS, WRAPPERS } from "./vocabulary.js";
+import {
+  GIT_PROGRAMS,
+  GIT_VALUE_OPTIONS,
+  SHELLS,
+  WRAPPERS,
+} from "./vocabulary.js";
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 const MAX_DEPTH = 4;
@@ -339,6 +344,12 @@ export function readScript(script: string): ReadScript {
 export function commandsOf(script: string): ShellStep[] | null {
   const read = readScript(script);
   return "error" in read ? null : [...read.steps];
+}
+
+// The git-family program a command runs ("git" or "arks"), by base name; "" for any other.
+export function gitProgram(word: string | undefined): string {
+  const name = (word ?? "").slice((word ?? "").lastIndexOf("/") + 1);
+  return GIT_PROGRAMS.has(name) ? name : "";
 }
 
 export function gitCall(words: readonly string[]): {

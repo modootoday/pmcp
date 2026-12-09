@@ -1,6 +1,7 @@
 // Classify executed commands so quoted mentions cannot be mistaken for operations.
 
-import { commandsOf, gitCall } from "./commands.js";
+import { isKineticVerb, kineticMutates } from "./arks.js";
+import { commandsOf, gitCall, gitProgram } from "./commands.js";
 import {
   BUN_INSTALLS,
   DOCKER_MUTATING,
@@ -9,7 +10,7 @@ import {
   WRANGLER_MUTATING,
 } from "./vocabulary.js";
 
-export { commandsOf, gitCall, readScript } from "./commands.js";
+export { commandsOf, gitCall, gitProgram, readScript } from "./commands.js";
 
 // Scripts that change the checkout (a project's own land or sync script) are project data from
 // pmcp.toml, matched against the script node runs; the package itself names none.
@@ -68,8 +69,11 @@ export function mutates(
   rules: MutatingRules = DEFAULT_MUTATING_RULES,
 ): boolean {
   const [name = "", sub = ""] = words;
-  if (name === "git") {
+  const family = gitProgram(name);
+  if (family) {
     const call = gitCall(words);
+    if (family === "arks" && isKineticVerb(call.sub))
+      return kineticMutates(call.sub, call.next);
     if (GIT_MUTATING.has(call.sub)) return true;
     return (
       call.sub === "worktree" && ["add", "remove", "move"].includes(call.next)
@@ -115,12 +119,14 @@ export function classify(
       (entry) =>
         entry.assigned.some((name) => bypassVariables.includes(name)) ||
         exported(entry.argv) ||
-        (entry.argv[0] === "git" && entry.argv.includes("--no-verify")),
+        (gitProgram(entry.argv[0]) !== "" &&
+          entry.argv.includes("--no-verify")),
     ),
     pushDirs: real
       .filter(
         (entry) =>
-          entry.argv[0] === "git" && gitCall(entry.argv).sub === "push",
+          gitProgram(entry.argv[0]) !== "" &&
+          gitCall(entry.argv).sub === "push",
       )
       .map((entry) => [entry.dir, gitCall(entry.argv).dir].filter(Boolean)),
     steps: real.map((entry) => entry.argv.join(" ")),

@@ -35,6 +35,22 @@ const MUTATING = [
   "{ git push; }",
   "(cd x && git commit -m y)",
   "cat a | xargs git rm",
+  "arks commit -m wip",
+  "arks -C ../ws push origin HEAD",
+  "/usr/local/bin/arks reset --hard",
+  "arks lane commit -m wip",
+  "arks lane push topic --onto main",
+  "arks stack submit",
+  "arks bookmark move topic",
+  "arks undo",
+  "arks op restore 3",
+  "arks ws spawn desk",
+  "arks sandbox promote",
+  "arks swarm integrate",
+  "arks history sync",
+  "arks kinetic enable",
+  "arks kinetic disable --purge",
+  "arks a-verb-this-list-does-not-know",
 ];
 
 const READ_ONLY = [
@@ -49,6 +65,15 @@ const READ_ONLY = [
   "cat tools/release/sync.mjs",
   "echo 'git push origin main'",
   "git show HEAD:package.json",
+  "arks status",
+  "arks log --oneline",
+  "arks sl",
+  "arks revset 'heads()'",
+  "arks conflict list",
+  "arks conflict inspect src/a.ts",
+  "arks op log",
+  "arks kinetic status",
+  "arks help lane",
 ];
 
 describe("shell classify", () => {
@@ -72,6 +97,9 @@ describe("shell classify", () => {
     expect(
       classify("cd ../ws && git -C sub push origin main")?.pushDirs,
     ).toEqual([["../ws", "sub"]]);
+    expect(classify("arks -C sub push origin main")?.pushDirs).toEqual([
+      ["sub"],
+    ]);
   });
 
   it("lets only installs, lockfile lands and landing scripts touch the lock", () => {

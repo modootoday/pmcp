@@ -24,10 +24,14 @@ const blocked = [
   "git commit -mspam -a",
   "git commit --message sample -a",
   "git commit -F message.txt -a",
+  "arks add -A",
+  "arks -C elsewhere commit -am sample",
+  "/usr/local/bin/arks add .",
 ];
 // The shell refuses these too; a guard cannot read what they would run, so it fails closed.
 const unreadable = ["git add 'unterminated", "echo 'unterminated"];
 const allowed = [
+  "arks add -- src/one.ts",
   "git add -- src/one.ts src/two.ts",
   "git add -p",
   "git add --patch",

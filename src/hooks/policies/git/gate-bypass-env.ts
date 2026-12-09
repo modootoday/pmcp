@@ -1,4 +1,5 @@
 import type { ShellStep } from "../../contract.js";
+import { gitProgram } from "../../shell/classify.js";
 import { program, shellCall } from "../_shared.js";
 import { onlyKeys, pass, stringList, type Policy } from "../types.js";
 
@@ -21,7 +22,9 @@ function bypasses(step: ShellStep, options: BypassOptions): boolean {
     );
   }
   return (
-    options.noVerify && name === "git" && step.argv.includes("--no-verify")
+    options.noVerify &&
+    gitProgram(name) !== "" &&
+    step.argv.includes("--no-verify")
   );
 }
 

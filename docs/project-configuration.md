@@ -1038,6 +1038,8 @@ mode = "deny"
 
 [hooks.guards.git.stage_all]
 
+[hooks.guards.git.kinetic_switch]
+
 [hooks.guards.git.gate_bypass_env]
 names = ["ALLOW_DIRECT_PUSH", "SKIP_GATE"]
 

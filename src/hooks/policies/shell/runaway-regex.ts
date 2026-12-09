@@ -1,5 +1,5 @@
 import type { ShellStep } from "../../contract.js";
-import { gitCall } from "../../shell/classify.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
 import { program, realSteps, shellCall } from "../_shared.js";
 import { onlyKeys, pass, type Policy } from "../types.js";
 import { patternCost, type CostLimits, type Flavor } from "./regex-cost.js";
@@ -103,7 +103,7 @@ export function readGrep(
 function grepOf(argv: readonly string[]): GrepCall | null {
   const name = program(argv[0]);
   if (GREPS[name]) return readGrep(argv.slice(1), GREPS[name]!);
-  if (name !== "git") return null;
+  if (!gitProgram(name)) return null;
   const call = gitCall(argv);
   return call.sub === "grep"
     ? readGrep(argv.slice(call.at + 1), "basic")

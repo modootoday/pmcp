@@ -134,6 +134,7 @@ pub fn evaluate(policy: &CompiledPolicy, req: &EvalRequest) -> EvalResponse {
             "git.forced_branch_move" => git::check_forced_branch_move(cmd),
             "git.stage_all" => git::check_stage_all(cmd),
             "git.discard_work" => git::check_discard_work(cmd),
+            "git.kinetic_switch" => git::check_kinetic_switch(cmd),
             "git.gate_bypass_env" => {
                 let names: Vec<String> = guard
                     .options
@@ -239,6 +240,11 @@ mod tests {
                     options: json!({}),
                 },
                 CompiledGuard {
+                    id: "git.kinetic_switch".into(),
+                    mode: "deny".into(),
+                    options: json!({}),
+                },
+                CompiledGuard {
                     id: "git.gate_bypass_env".into(),
                     mode: "deny".into(),
                     options: json!({ "names": ["BYPASS_PUSH"], "no_verify": true }),
@@ -324,5 +330,27 @@ mod tests {
             eval("claude", "BYPASS_PUSH=1 git push origin topic").verdict,
             "deny"
         );
+    }
+
+    #[test]
+    fn reads_arks_as_git() {
+        assert_eq!(eval("claude", "arks add -A").verdict, "deny");
+        assert_eq!(
+            eval("claude", "arks push --no-verify origin topic").verdict,
+            "deny"
+        );
+        assert_eq!(eval("claude", "arks push --onto main").verdict, "deny");
+        assert_eq!(eval("claude", "arks push --onto=main").verdict, "deny");
+        assert_eq!(
+            eval("claude", "arks lane push topic --onto main").verdict,
+            "deny"
+        );
+        assert_eq!(
+            eval("claude", "arks lane push topic --onto feature").verdict,
+            "allow"
+        );
+        assert_eq!(eval("claude", "arks add src/one.rs").verdict, "allow");
+        assert_eq!(eval("claude", "arks kinetic enable").verdict, "deny");
+        assert_eq!(eval("claude", "arks kinetic status").verdict, "allow");
     }
 }

@@ -4,10 +4,11 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 import type { Decision } from "../../contract.js";
-import { gitCall } from "../../shell/classify.js";
+import { ontoTarget } from "../../shell/arks.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
 import { detect } from "../../../git/detect.js";
 import { checkoutOf } from "../../../sessions/checkout.js";
-import { program, realSteps, shellCall } from "../_shared.js";
+import { realSteps, shellCall } from "../_shared.js";
 import { onlyKeys, pass, type Policy } from "../types.js";
 
 const REASON =
@@ -49,6 +50,34 @@ function names(ref: string, branch: string): boolean {
   return [branch, `heads/${branch}`, `refs/heads/${branch}`].includes(ref);
 }
 
+function mainlineOf(
+  dir: string,
+  options: MainlineDeliverOptions,
+): { remote: string; branch: string } {
+  const ctx = detect(dir, {
+    ...(options.remote ? { remote: options.remote } : {}),
+    ...(options.branch ? { mainline: options.branch } : {}),
+  });
+  return {
+    remote: options.remote ?? ctx?.remote ?? "origin",
+    branch: options.branch ?? ctx?.mainline ?? "main",
+  };
+}
+
+// Whether an arks push or lane push lands on the mainline through --onto; null without --onto.
+// A missing or unresolved branch name is taken as the mainline.
+export function landsOnMainline(
+  dir: string,
+  args: readonly string[],
+  options: MainlineDeliverOptions,
+): boolean | null {
+  const onto = ontoTarget(args);
+  if (onto === null) return null;
+  if (onto === "" || onto.includes("$")) return true;
+  const { remote, branch } = mainlineOf(dir, options);
+  return names(onto, branch) || onto === `${remote}/${branch}`;
+}
+
 // Whether `git push <args>` run in dir would move the mainline on the delivery remote. A dry
 // run moves nothing; a push it cannot read is taken as moving it.
 export function movesMainline(
@@ -79,12 +108,7 @@ export function movesMainline(
     }
     if (option === "--repo") repo = word.slice("--repo=".length);
   }
-  const ctx = detect(dir, {
-    ...(options.remote ? { remote: options.remote } : {}),
-    ...(options.branch ? { mainline: options.branch } : {}),
-  });
-  const remote = options.remote ?? ctx?.remote ?? "origin";
-  const branch = options.branch ?? ctx?.mainline ?? "main";
+  const { remote, branch } = mainlineOf(dir, options);
   const target = positional[0] ?? repo;
   // Another remote named in this repository is not the mainline's; a URL or path may be.
   if (target && target !== remote && /^[\w.-]+$/u.test(target)) return false;
@@ -132,12 +156,19 @@ export const mainlineDeliver: Policy<MainlineDeliverOptions> = {
     const project = checkoutOf(input.projectRoot);
     if (!call || !project) return pass;
     for (const step of realSteps(call.steps)) {
-      if (program(step.argv[0]) !== "git") continue;
+      const family = gitProgram(step.argv[0]);
+      if (!family) continue;
       const git = gitCall(step.argv);
-      if (git.sub !== "push") continue;
+      const lane =
+        family === "arks" && git.sub === "lane" && git.next === "push";
+      if (git.sub !== "push" && !lane) continue;
       const dir = resolve(input.cwd, step.dir, git.dir);
       if (!sameRepository(dir, project.commonDir)) continue;
-      if (movesMainline(dir, step.argv.slice(git.at + 1), ctx.options))
+      const args = step.argv.slice(git.at + (lane ? 2 : 1));
+      const onto =
+        family === "arks" ? landsOnMainline(dir, args, ctx.options) : null;
+      const moves = onto ?? (!lane && movesMainline(dir, args, ctx.options));
+      if (moves)
         return {
           verdict: "deny",
           reason: dir.includes("$") ? UNRESOLVED : REASON,

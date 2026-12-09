@@ -8,6 +8,7 @@
   },
   "blocked": [
     "git commit --no-verify -m x",
+    "arks commit --no-verify -m x",
     "ACME_ALLOW_DIRECT_PUSH=1 git push origin HEAD:main",
     "export ACME_GATE_IN_PLACE=1",
     "env ACME_GATE_LOCK_HELD=1 node land.mjs",

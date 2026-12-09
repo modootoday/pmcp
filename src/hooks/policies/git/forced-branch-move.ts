@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 
-import { gitCall } from "../../shell/classify.js";
-import { program, realSteps, shellCall } from "../_shared.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
+import { realSteps, shellCall } from "../_shared.js";
 import { noOptions, pass, type GitProbe, type Policy } from "../types.js";
 
 const FORCE = new Set(["-f", "-M", "--force"]);
@@ -9,7 +9,7 @@ const FORCE = new Set(["-f", "-M", "--force"]);
 export function forcedTarget(
   argv: readonly string[],
 ): { branch: string; dir: string } | null {
-  if (program(argv[0]) !== "git") return null;
+  if (!gitProgram(argv[0])) return null;
   const call = gitCall(argv);
   if (call.sub !== "branch") return null;
   const args = argv.slice(call.at + 1);

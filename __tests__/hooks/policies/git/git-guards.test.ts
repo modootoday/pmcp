@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -118,6 +118,9 @@ describe.each(RUNTIMES)("git guards on %s payloads", (runtime) => {
     expect(
       (await shellIn(runtime, main, "git branch --force feature HEAD")).verdict,
     ).toBe("deny");
+    expect(
+      (await shellIn(runtime, main, "arks branch -f feature HEAD")).verdict,
+    ).toBe("deny");
   });
 
   it("git.forced_branch_move allows a forced move of a branch no other worktree holds", async (t) => {
@@ -147,6 +150,8 @@ describe.each(RUNTIMES)("git guards on %s payloads", (runtime) => {
       [desk, `cd ${other} && git checkout -- src`],
       [desk, `git -C ${other} restore .`],
       [desk, `git -C ${main} stash`],
+      [main, "arks reset --hard"],
+      [desk, `arks -C ${main} kinetic disable --purge`],
     ];
     for (const [cwd, command] of denied) {
       const decision = await shellIn(runtime, cwd!, command!, discard);
@@ -172,11 +177,54 @@ describe.each(RUNTIMES)("git guards on %s payloads", (runtime) => {
       [main, "git restore --staged src"],
       [main, "git clean -n"],
       [desk, "git status"],
+      [main, "arks kinetic disable"],
+      [main, "arks kinetic status"],
     ];
     for (const [cwd, command] of passed) {
       const decision = await shellIn(runtime, cwd!, command!, discard);
       expect(decision.verdict, command).toBeUndefined();
       expect(decision.context, command).toBeUndefined();
     }
+  });
+
+  it("git.kinetic_switch refuses switching Kinetic where worktrees share the repository", async (t) => {
+    const { main, desk } = repoWithWorktree(t);
+    const kinetic = compiled([guard("git.kinetic_switch")]);
+    for (const [cwd, command] of [
+      [desk, "arks kinetic enable"],
+      [main, "arks kinetic disable"],
+      [desk, `arks -C ${main} kinetic disable --purge`],
+      [main, "arks init --kinetic"],
+      [main, "arks init-db --kinetic"],
+      [desk, "arks ws spawn scratch"],
+      [desk, "arks workspace spawn scratch --cow"],
+      [main, "arks sandbox fork trial"],
+    ]) {
+      const decision = await shellIn(runtime, cwd!, command!, kinetic);
+      expect(decision.verdict, command).toBe("deny");
+      expect(decision.reason, command).toContain("whole repository");
+    }
+    for (const command of ["arks kinetic status", "git init", "arks sl"])
+      expect(
+        (await shellIn(runtime, desk, command, kinetic)).verdict,
+        command,
+      ).toBeUndefined();
+    mkdirSync(join(main, ".git/arks/kinetic"), { recursive: true });
+    expect(
+      (await shellIn(runtime, desk, "arks ws spawn scratch", kinetic)).verdict,
+    ).toBeUndefined();
+    expect(
+      (await shellIn(runtime, desk, "arks kinetic disable", kinetic)).verdict,
+    ).toBe("deny");
+  });
+
+  it("git.kinetic_switch passes a repository without linked worktrees", async (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "pmcp-kinetic-")));
+    t.onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    execFileSync("git", ["init", "-q", "-b", "main", root]);
+    const kinetic = compiled([guard("git.kinetic_switch")]);
+    expect(
+      (await shellIn(runtime, root, "arks kinetic enable", kinetic)).verdict,
+    ).toBeUndefined();
   });
 });

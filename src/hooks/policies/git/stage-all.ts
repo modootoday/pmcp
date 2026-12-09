@@ -1,5 +1,5 @@
-import { gitCall } from "../../shell/classify.js";
-import { program, realSteps, shellCall } from "../_shared.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
+import { realSteps, shellCall } from "../_shared.js";
 import { noOptions, pass, type Policy } from "../types.js";
 
 const ADD_VALUES = new Set(["--pathspec-from-file"]);
@@ -56,7 +56,7 @@ function stagesAll(args: readonly string[], commit: boolean): boolean {
 }
 
 function stagesEverything(argv: readonly string[]): boolean {
-  if (program(argv[0]) !== "git") return false;
+  if (!gitProgram(argv[0])) return false;
   const call = gitCall(argv);
   if (call.sub !== "add" && call.sub !== "commit") return false;
   return stagesAll(argv.slice(call.at + 1), call.sub === "commit");

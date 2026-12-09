@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 
-import { gitCall } from "../../shell/classify.js";
-import { program, realSteps, shellCall } from "../_shared.js";
+import { kineticDiscards } from "../../shell/arks.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
+import { realSteps, shellCall } from "../_shared.js";
 import { noOptions, pass, type GitProbe, type Policy } from "../types.js";
 
 const STASH_READS = new Set(["list", "show"]);
@@ -30,10 +31,13 @@ export function discardingCommand(argv: readonly string[]): {
   command: string;
   dir: string;
 } | null {
-  if (program(argv[0]) !== "git") return null;
+  const family = gitProgram(argv[0]);
+  if (!family) return null;
   const call = gitCall(argv);
   const args = argv.slice(call.at + 1);
   const named = (command: string) => ({ command, dir: call.dir });
+  if (family === "arks" && kineticDiscards(call.sub, call.next, args))
+    return named("arks kinetic disable --purge");
   if (call.sub === "reset" && args.includes("--hard"))
     return named("git reset --hard");
   if (call.sub === "checkout" && checkoutDiscards(args))

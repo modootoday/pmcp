@@ -2,7 +2,8 @@ use crate::shell::{RawFinding, basename, split_segments, tokenize, unwrap_comman
 
 fn git_subcommand(inner: &[String]) -> Option<(&str, &[String])> {
     let bin = inner.first().map(|s| basename(s))?;
-    if bin != "git" {
+    // arks is a git-compatible CLI with the same verbs and global options.
+    if bin != "git" && bin != "arks" {
         return None;
     }
     let mut i = 1;
@@ -133,6 +134,30 @@ pub fn check_discard_work(cmd: &str) -> RawFinding {
     RawFinding::Allow
 }
 
+// Without the worktree list the engine cannot tell a shared repository, so it refuses everywhere.
+pub fn check_kinetic_switch(cmd: &str) -> RawFinding {
+    for (seg, _) in split_segments(cmd) {
+        let toks = tokenize(&seg);
+        let (inner, _) = unwrap_command(&toks);
+        if inner.first().map(|s| basename(s)) != Some("arks") {
+            continue;
+        }
+        let switches = match git_subcommand(inner) {
+            Some(("kinetic", args)) => {
+                matches!(args.first().map(String::as_str), Some("enable" | "disable"))
+            }
+            Some(("init" | "init-db", args)) => args.iter().any(|a| a == "--kinetic"),
+            _ => false,
+        };
+        if switches {
+            return RawFinding::Deny(
+                "switching arks Kinetic changes the shared .git/config for every worktree".into(),
+            );
+        }
+    }
+    RawFinding::Allow
+}
+
 pub fn check_gate_bypass_env(cmd: &str, names: &[String], no_verify: bool) -> RawFinding {
     for (seg, _) in split_segments(cmd) {
         let toks = tokenize(&seg);
@@ -159,7 +184,15 @@ pub fn check_mainline_deliver(cmd: &str, branch: &str) -> RawFinding {
     for (seg, _) in split_segments(cmd) {
         let toks = tokenize(&seg);
         let (inner, _) = unwrap_command(&toks);
-        if let Some(("push", args)) = git_subcommand(inner) {
+        let push = match git_subcommand(inner) {
+            Some(("push", args)) => Some(args),
+            // arks lane push lands a lane on the branch --onto names.
+            Some(("lane", args)) if args.first().map(String::as_str) == Some("push") => {
+                Some(&args[1..])
+            }
+            _ => None,
+        };
+        if let Some(args) = push {
             if args
                 .iter()
                 .any(|a| matches!(a.as_str(), "-n" | "--dry-run"))
@@ -168,6 +201,7 @@ pub fn check_mainline_deliver(cmd: &str, branch: &str) -> RawFinding {
             }
             let targets_main = args.iter().any(|a| {
                 a == branch
+                    || *a == format!("--onto={branch}")
                     || a.ends_with(&format!(":{branch}"))
                     || a.ends_with(&format!(":refs/heads/{branch}"))
             });

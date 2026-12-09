@@ -407,7 +407,7 @@ pub fn check_runaway_regex(cmd: &str) -> RawFinding {
             continue;
         };
         let is_grep = matches!(bin, "grep" | "egrep" | "pcregrep")
-            || (bin == "git" && inner.get(1).map(String::as_str) == Some("grep"));
+            || (matches!(bin, "git" | "arks") && inner.get(1).map(String::as_str) == Some("grep"));
         if !is_grep {
             continue;
         }

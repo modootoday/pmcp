@@ -1,6 +1,7 @@
 import { discardWork } from "./git/discard-work.js";
 import { forcedBranchMove } from "./git/forced-branch-move.js";
 import { gateBypassEnv } from "./git/gate-bypass-env.js";
+import { kineticSwitchGuard } from "./git/kinetic-switch.js";
 import { pushWithoutVerify } from "./git/push-without-verify.js";
 import { stageAll } from "./git/stage-all.js";
 import { afterEdit, onStop } from "../checks/index.js";
@@ -43,6 +44,7 @@ export const GUARDS: Readonly<Record<PolicyId, Policy<any>>> = byId([
   discardWork,
   gateBypassEnv,
   stageAll,
+  kineticSwitchGuard,
   operatorVerbs,
 ]);
 

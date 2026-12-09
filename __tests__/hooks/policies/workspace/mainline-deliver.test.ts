@@ -163,6 +163,12 @@ describe.each(["claude", "codex"] as const)(
         "git push origin 'refs/heads/*:refs/heads/*'",
         "git push --repo=origin",
         "git push https://example.invalid/x.git HEAD:main",
+        "arks push origin main",
+        "arks push --onto main",
+        "arks push --onto=refs/heads/main",
+        "arks push --onto origin/main",
+        "arks lane push topic --onto main",
+        "arks -C . lane push topic --onto=main",
       ])
         expect(
           (await push(runtime, main, main, command)).verdict,
@@ -183,6 +189,10 @@ describe.each(["claude", "codex"] as const)(
         "git push -u origin HEAD:topic",
         "git push fork main",
         "git push origin v1.0",
+        "arks push origin feature",
+        "arks push --onto topic",
+        "arks lane push topic",
+        "arks lane push topic --onto feature",
       ])
         expect(
           (await push(runtime, main, main, command)).verdict,

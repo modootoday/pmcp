@@ -1,6 +1,6 @@
 import type { ShellStep } from "../../contract.js";
-import { gitCall } from "../../shell/classify.js";
-import { program, realSteps, shellCall } from "../_shared.js";
+import { gitCall, gitProgram } from "../../shell/classify.js";
+import { realSteps, shellCall } from "../_shared.js";
 import { noOptions, pass, type Policy } from "../types.js";
 
 const REASON =
@@ -30,7 +30,7 @@ function overridesHooks(argv: readonly string[], at: number): boolean {
 // --no-verify has no short form on push: -n there is --dry-run, which sends nothing.
 function skipsVerify(step: ShellStep): boolean {
   const { argv } = step;
-  if (program(argv[0]) !== "git") return false;
+  if (!gitProgram(argv[0])) return false;
   const call = gitCall(argv);
   if (call.sub !== "push") return false;
   return (
