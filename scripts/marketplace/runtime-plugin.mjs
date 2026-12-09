@@ -445,7 +445,8 @@ export async function runtimePluginFiles(root, descriptor) {
       buildGroupedHooks(
         ssot.harnesses.gemini.events,
         commandFor(ssot, "gemini"),
-        timeout,
+        // Gemini reads hook timeouts in milliseconds; the others read seconds.
+        timeout * 1000,
       ),
     ),
   );
