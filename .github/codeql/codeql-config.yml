@@ -1,0 +1,6 @@
+name: pmcp
+
+# The landing page bundle is generated vendor code with content-hashed file names;
+# every rebuild would raise its findings again under a new path.
+paths-ignore:
+  - docs/assets/landing/**
