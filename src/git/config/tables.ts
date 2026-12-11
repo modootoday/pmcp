@@ -38,8 +38,16 @@ export function worktrees(path: string, source: Table): WorktreesConfig {
     aliasPattern: pattern,
     bootstrap: read.argv("bootstrap"),
     linkFromMain: read.list("link_from_main"),
-    desks: read.string("desks") ?? `${root.replace(/\/+$/u, "")}/*`,
+    desks: read.string("desks") ?? `${trimTrailingSlashes(root)}/*`,
   };
+}
+
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }
 
 export function worktreeSync(path: string, source: Table): WorktreeSyncConfig {
