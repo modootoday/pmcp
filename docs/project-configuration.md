@@ -59,7 +59,7 @@ ignored.
 | `[catalog]`, `[catalog.validation]`                                                                                                                                                          | [Project config](#project-config)                                       |
 | `[embedding]`, `[embedding.encoder]`                                                                                                                                                         | [Embedding models](embeddings.md)                                       |
 | `[marketplaces.<name>]`                                                                                                                                                                      | [Marketplaces](#marketplaces)                                           |
-| `[targets]`, `[skills.<name>]`, `[agents.<name>.<tool>]`, `[rules.packages]`                                                                                                                 | [Native files for each agent tool](#native-files-for-each-agent-tool)   |
+| `[targets]`, `[skills.<name>]`, `[agents.<name>.<tool>]`, `[rules.packages]`, `[rules.sources.<name>]`                                                                                       | [Native files for each agent tool](#native-files-for-each-agent-tool)   |
 | `[mcp.<alias>]`                                                                                                                                                                              | [Unified project MCP configuration](#unified-project-mcp-configuration) |
 | `[hooks]`, `[hooks.guards.*]`, `[[hooks.guards.custom]]`, `[[hooks.guards.external]]`, `[hooks.checks.*]`, `[hooks.failure]`, `[hooks.report]`, `[hooks.test]`                               | [Hooks](hooks.md)                                                       |
 | `[budget]`                                                                                                                                                                                   | [Budget](#budget)                                                       |
@@ -147,6 +147,32 @@ pmcp doctor               # ask each installed tool what it loads
 | `[skills.<name>]`        | `invocation`: `"any"` (default) or `"user"`.                                                                                                                                                                                                                                                   |
 | `[agents.<name>.<tool>]` | Any keys, merged over the agent's frontmatter; Claude keeps `name`, `description`, `tools`, `model`, `effort`, Gemini keeps `name`, `description`. Codex keeps every key: see below.                                                                                                           |
 | `[rules.packages]`       | `file` (required): the file name each package keeps its rules in; every tracked `<package>/<file>` is linked as `.claude/rules/<dir>/<name>.md`. `dir` (default `"pkg"`, not `"pmcp"`). `strip` (default `[]`): leading path segments dropped when deriving `<name>`. Written only for Claude. |
+| `[rules.sources.<name>]` | `path` (required, inside the project) and `section` (required): a document whose numbered rules a file in `.agents/rules` inlines with its `inline:` frontmatter key. See below.                                                                                                               |
+
+A rule in `.agents/rules` can carry the text of numbered rules kept in another
+document, so a session reads them without opening that document. Declare the
+document once, then name the numbers in the rule file's frontmatter:
+
+```toml
+[rules.sources."canon:common"]
+path = "docs/canon.md"   # inside the project
+section = "Rule"         # the heading whose ordered list numbers the rules
+```
+
+```markdown
+---
+globs: ["src/**"]
+inline: ["canon:common#8-11", "canon:common#21"]
+---
+```
+
+The source name is any string without `#`. A rule is a top-level ordered-list
+item `N.` under the named heading, through its subheadings, up to the next
+heading of the same or a higher level; it keeps its indented and blank lines.
+Each cited range is appended verbatim to the projected file under a heading that
+names the source. An undeclared source, a missing heading or a missing number
+stops `pmcp project`, and an edit of the source makes `pmcp project --check`
+report the projected file as drift until the next run.
 
 Rules go to `.claude/rules/<dir>/`, never the top level, because Grok Build
 loads top-level `.claude/rules/*.md` in every session regardless of `paths:`.

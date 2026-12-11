@@ -13,6 +13,7 @@ import {
   ProjectError,
   RULES_DIR,
 } from "./package-rules.js";
+import { inlineBlock } from "./rule-sources.js";
 import type { ProjectSpec, Tool } from "./spec.js";
 import { opencodeSkillOutputs } from "./adapters/opencode-skills.js";
 import { mergeBlocks } from "./blocks.js";
@@ -94,10 +95,14 @@ function ruleOutputs(spec: ProjectSpec): Output[] {
       .flat()
       .filter((g): g is string => typeof g === "string" && g !== "");
     const head = globs.length > 0 ? renderFrontmatter({ paths: globs }) : "";
+    const inline =
+      meta["inline"] === undefined
+        ? ""
+        : `\n${inlineBlock(spec.root, spec.ruleSources ?? {}, rel, meta["inline"])}`;
     outputs.push({
       kind: "file",
       path: `${RULES_DIR}/pmcp/${file}`,
-      content: `${head}\n<!-- ${MARK} from ${rel} -->\n${body}`,
+      content: `${head}\n<!-- ${MARK} from ${rel} -->\n${body}${inline}`,
     });
   }
   return outputs;
