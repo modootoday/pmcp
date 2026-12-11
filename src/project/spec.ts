@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import { ConfigError, type ProjectConfig } from "../config.js";
 import { readMcp } from "./mcp-spec.js";
@@ -15,6 +15,7 @@ import { readPermissions, type PermissionSpec } from "./permissions.js";
 import { readHost, type HostSpec } from "./host-spec.js";
 import { readBudget, type BudgetSettings } from "./budget.js";
 import { readBudgets } from "./budgets.js";
+import type { RuleSource, RuleSources } from "./rule-sources.js";
 import { envNames } from "../native/env-names.js";
 import { TOOLS, type Tool } from "./tools.js";
 
@@ -72,6 +73,8 @@ export interface ProjectSpec {
     Record<string, Partial<Record<Tool, Record<string, unknown>>>>
   >;
   readonly packageRules: PackageRulesSpec | null;
+  // [rules.sources]: documents a rule file may inline numbered rules from.
+  readonly ruleSources?: RuleSources;
   readonly mcp: Readonly<Record<string, McpServerSpec>>;
   readonly marketplaces?: readonly DeclaredMarketplace[];
   readonly uiClaude?: UiSettings;
@@ -194,6 +197,38 @@ function readHarness(
   }
 }
 
+function readRuleSources(path: string, raw: unknown): RuleSources | undefined {
+  if (raw === undefined) return undefined;
+  const sources: Record<string, RuleSource> = {};
+  for (const [key, value] of Object.entries(
+    table(path, "[rules.sources]", raw),
+  )) {
+    const where = `[rules.sources.${JSON.stringify(key)}]`;
+    const entry = table(path, where, value);
+    for (const field of Object.keys(entry))
+      if (field !== "path" && field !== "section")
+        throw new ConfigError(path, `${where} unknown key ${field}`);
+    const file = entry["path"];
+    if (
+      typeof file !== "string" ||
+      file === "" ||
+      isAbsolute(file) ||
+      file.split(/[\\/]/u).includes("..")
+    )
+      throw new ConfigError(
+        path,
+        `${where} path must be a path inside the project`,
+      );
+    const section = entry["section"];
+    if (typeof section !== "string" || section.trim() === "")
+      throw new ConfigError(path, `${where} section is required`);
+    if (key.includes("#"))
+      throw new ConfigError(path, `${where} a source name cannot contain #`);
+    sources[key] = { path: file, section };
+  }
+  return sources;
+}
+
 export function readSpec(config: ProjectConfig): ProjectSpec {
   const path = config.path;
   const raw = config.raw;
@@ -284,6 +319,7 @@ export function readSpec(config: ProjectConfig): ProjectSpec {
         : strings(path, "[rules.packages] strip", pkg["strip"]);
     packageRules = { file, dir, strip };
   }
+  const ruleSources = readRuleSources(path, rules["sources"]);
 
   const mcp = readMcp(path, raw["mcp"]);
   const hooks = readHooks(path, config.dir, raw, tools);
@@ -372,6 +408,7 @@ export function readSpec(config: ProjectConfig): ProjectSpec {
     skills,
     agents,
     packageRules,
+    ...(ruleSources ? { ruleSources } : {}),
     mcp,
     ...(marketplaces.length > 0 ? { marketplaces } : {}),
     ...(chosenMarketplaces.length > 0 ? { chosenMarketplaces } : {}),

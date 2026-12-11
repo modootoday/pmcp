@@ -84,7 +84,7 @@ ignored.</p>
 <div class="scroll"><table><thead><tr><th>Table</th><th>Section</th></tr></thead><tbody><tr><td><code>[catalog]</code>, <code>[catalog.validation]</code></td><td><a href="#project-config">Project config</a></td></tr>
 <tr><td><code>[embedding]</code>, <code>[embedding.encoder]</code></td><td><a href="/embeddings/">Embedding models</a></td></tr>
 <tr><td><code>[marketplaces.&lt;name&gt;]</code></td><td><a href="#marketplaces">Marketplaces</a></td></tr>
-<tr><td><code>[targets]</code>, <code>[skills.&lt;name&gt;]</code>, <code>[agents.&lt;name&gt;.&lt;tool&gt;]</code>, <code>[rules.packages]</code></td><td><a href="#native-files-for-each-agent-tool">Native files for each agent tool</a></td></tr>
+<tr><td><code>[targets]</code>, <code>[skills.&lt;name&gt;]</code>, <code>[agents.&lt;name&gt;.&lt;tool&gt;]</code>, <code>[rules.packages]</code>, <code>[rules.sources.&lt;name&gt;]</code></td><td><a href="#native-files-for-each-agent-tool">Native files for each agent tool</a></td></tr>
 <tr><td><code>[mcp.&lt;alias&gt;]</code></td><td><a href="#unified-project-mcp-configuration">Unified project MCP configuration</a></td></tr>
 <tr><td><code>[hooks]</code>, <code>[hooks.guards.*]</code>, <code>[[hooks.guards.custom]]</code>, <code>[[hooks.guards.external]]</code>, <code>[hooks.checks.*]</code>, <code>[hooks.failure]</code>, <code>[hooks.report]</code>, <code>[hooks.test]</code></td><td><a href="/hooks/">Hooks</a></td></tr>
 <tr><td><code>[budget]</code></td><td><a href="#budget">Budget</a></td></tr>
@@ -152,7 +152,25 @@ pmcp doctor               # ask each installed tool what it loads</code></pre>
 <div class="scroll"><table><thead><tr><th>Table</th><th>Keys</th></tr></thead><tbody><tr><td><code>[targets]</code></td><td><code>tools</code>: list of <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>grok</code>, <code>antigravity</code>, <code>opencode</code>. Missing means nothing is projected.</td></tr>
 <tr><td><code>[skills.&lt;name&gt;]</code></td><td><code>invocation</code>: <code>&quot;any&quot;</code> (default) or <code>&quot;user&quot;</code>.</td></tr>
 <tr><td><code>[agents.&lt;name&gt;.&lt;tool&gt;]</code></td><td>Any keys, merged over the agent&#39;s frontmatter; Claude keeps <code>name</code>, <code>description</code>, <code>tools</code>, <code>model</code>, <code>effort</code>, Gemini keeps <code>name</code>, <code>description</code>. Codex keeps every key: see below.</td></tr>
-<tr><td><code>[rules.packages]</code></td><td><code>file</code> (required): the file name each package keeps its rules in; every tracked <code>&lt;package&gt;/&lt;file&gt;</code> is linked as <code>.claude/rules/&lt;dir&gt;/&lt;name&gt;.md</code>. <code>dir</code> (default <code>&quot;pkg&quot;</code>, not <code>&quot;pmcp&quot;</code>). <code>strip</code> (default <code>[]</code>): leading path segments dropped when deriving <code>&lt;name&gt;</code>. Written only for Claude.</td></tr></tbody></table></div>
+<tr><td><code>[rules.packages]</code></td><td><code>file</code> (required): the file name each package keeps its rules in; every tracked <code>&lt;package&gt;/&lt;file&gt;</code> is linked as <code>.claude/rules/&lt;dir&gt;/&lt;name&gt;.md</code>. <code>dir</code> (default <code>&quot;pkg&quot;</code>, not <code>&quot;pmcp&quot;</code>). <code>strip</code> (default <code>[]</code>): leading path segments dropped when deriving <code>&lt;name&gt;</code>. Written only for Claude.</td></tr>
+<tr><td><code>[rules.sources.&lt;name&gt;]</code></td><td><code>path</code> (required, inside the project) and <code>section</code> (required): a document whose numbered rules a file in <code>.agents/rules</code> inlines with its <code>inline:</code> frontmatter key. See below.</td></tr></tbody></table></div>
+<p>A rule in <code>.agents/rules</code> can carry the text of numbered rules kept in another
+document, so a session reads them without opening that document. Declare the
+document once, then name the numbers in the rule file&#39;s frontmatter:</p>
+<pre><code>[rules.sources.&quot;canon:common&quot;]
+path = &quot;docs/canon.md&quot;   # inside the project
+section = &quot;Rule&quot;         # the heading whose ordered list numbers the rules</code></pre>
+<pre><code>---
+globs: [&quot;src/**&quot;]
+inline: [&quot;canon:common#8-11&quot;, &quot;canon:common#21&quot;]
+---</code></pre>
+<p>The source name is any string without <code>#</code>. A rule is a top-level ordered-list
+item <code>N.</code> under the named heading, through its subheadings, up to the next
+heading of the same or a higher level; it keeps its indented and blank lines.
+Each cited range is appended verbatim to the projected file under a heading that
+names the source. An undeclared source, a missing heading or a missing number
+stops <code>pmcp project</code>, and an edit of the source makes <code>pmcp project --check</code>
+report the projected file as drift until the next run.</p>
 <p>Rules go to <code>.claude/rules/&lt;dir&gt;/</code>, never the top level, because Grok Build
 loads top-level <code>.claude/rules/*.md</code> in every session regardless of <code>paths:</code>.
 Grok Build reads <code>.agents/skills</code> itself in a trusted folder, so pmcp writes no

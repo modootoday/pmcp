@@ -166,6 +166,86 @@ describe("pmcp project", () => {
     expect(body).toContain("Read the SoT.");
   });
 
+  const CANON = [
+    "# Canon",
+    "",
+    "## Rule",
+    "",
+    "Intro.",
+    "",
+    "### First",
+    "",
+    "1. One.",
+    "2. Two runs",
+    "   on.",
+    "",
+    "   - with a sub-list.",
+    "",
+    "### Second",
+    "",
+    "3. Three.",
+    "",
+    "## Why",
+    "",
+    "4. Not a rule.",
+    "",
+  ].join("\n");
+  const SOURCES = `
+[rules.sources."doc:canon"]
+path = "docs/canon.md"
+section = "Rule"
+`;
+
+  it("inlines the cited numbered rules of a declared source into the projected rule", (t) => {
+    const root = repo(t, SOURCES);
+    write(join(root, "docs/canon.md"), CANON);
+    write(
+      join(root, ".agents/rules/pkg.md"),
+      '---\nglobs: ["src/**"]\ninline: ["doc:canon#2-3"]\n---\n\nHost side.\n',
+    );
+    expect(run(root).code).toBe(0);
+    const { meta, body } = splitFrontmatter(
+      readFileSync(join(root, ".claude/rules/pmcp/pkg.md"), "utf8"),
+    );
+    expect(meta).toEqual({ paths: ["src/**"] });
+    expect(body).toContain("Host side.\n\n## doc:canon, rules 2 to 3\n");
+    expect(body).toContain("<!-- inlined from docs/canon.md -->");
+    expect(body).toContain(
+      "2. Two runs\n   on.\n\n   - with a sub-list.\n3. Three.\n",
+    );
+    expect(body).not.toContain("1. One.");
+    expect(body).not.toContain("Not a rule");
+    expect(check(root).code).toBe(0);
+    write(
+      join(root, "docs/canon.md"),
+      CANON.replace("3. Three.", "3. Changed."),
+    );
+    expect(check(root).problems).toContain("drift: .claude/rules/pmcp/pkg.md");
+  });
+
+  it("refuses an inline citation of an undeclared source or a missing rule", (t) => {
+    const root = repo(t, SOURCES);
+    write(join(root, "docs/canon.md"), CANON);
+    write(
+      join(root, ".agents/rules/pkg.md"),
+      '---\ninline: ["doc:other#1"]\n---\n\nBody.\n',
+    );
+    expect(() => run(root)).toThrow(/doc:other is not declared/u);
+    write(
+      join(root, ".agents/rules/pkg.md"),
+      '---\ninline: ["doc:canon#3-4"]\n---\n\nBody.\n',
+    );
+    expect(() => run(root)).toThrow(/has no rule 4 under "Rule"/u);
+  });
+
+  it("refuses a rules source outside the project", (t) => {
+    const root = repo(
+      t,
+      '\n[rules.sources.canon]\npath = "../canon.md"\nsection = "Rule"\n',
+    );
+    expect(() => spec(root)).toThrow(/path inside the project/u);
+  });
+
   it("passes --check after a run and reports a hand edit, a stray and a removed source", (t) => {
     const root = repo(t);
     run(root);
