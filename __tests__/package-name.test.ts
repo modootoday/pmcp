@@ -22,7 +22,7 @@ function files(): string[] {
 }
 
 const AS_PACKAGE = [
-  /\b(?:npm|bun|pnpm|yarn)\s+(?:install|add|i)(?:\s+--?[\w-]+)*\s+pmcp\b/u,
+  /\b(?:npm|bun|pnpm|yarn)\s+(?:install|add|i)(?:\s+-[\w-]+)*\s+pmcp\b/u,
   /\bnpx\s+(?:-[\w-]+\s+)*pmcp\b/u,
   /\bfrom\s+"pmcp"|\brequire\("pmcp"\)/u,
   /npmjs\.com\/package\/pmcp\b/u,

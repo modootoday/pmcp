@@ -243,7 +243,7 @@ it("closes every tag it opens", () => {
   for (const [route, file] of pages) {
     const html = readFileSync(file, "utf8")
       .replaceAll(/<!--[\s\S]*?-->/gu, "")
-      .replaceAll(/(<script\b[^>]*>)[\s\S]*?(<\/script>)/gu, "$1$2")
+      .replaceAll(/(<script\b[^>]*>)[\s\S]*?(<\/script\b[^>]*>)/giu, "$1$2")
       .replaceAll(/(<style\b[^>]*>)[\s\S]*?(<\/style>)/gu, "$1$2");
     const stack: string[] = [];
     for (const [, closing, name, selfClosing] of html.matchAll(
