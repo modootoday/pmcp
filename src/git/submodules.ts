@@ -2,6 +2,7 @@ import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { git, gitOk, gitText } from "./exec.js";
+import { pushed } from "./published.js";
 
 const GITLINK = /^:160000 160000 ([0-9a-f]{40}) ([0-9a-f]{40}) M\t(.+)$/u;
 const DROPPED = /^:160000 000000 [0-9a-f]{40} 0{40} D\t(.+)$/u;
@@ -19,20 +20,6 @@ function hasCommit(dir: string, sha: string): boolean {
 export function fetchedPin(dir: string, sha: string): boolean {
   if (!hasCommit(dir, sha)) git(dir, ["fetch", "-q", "origin"]);
   return hasCommit(dir, sha);
-}
-
-// A module cloned bare has no fetch refspec, so no fetch records its origin's branches and
-// every commit would look unpushed; fetch them once without touching the config.
-function trackOrigin(dir: string): void {
-  if (gitOk(dir, ["config", "--get", "remote.origin.fetch"])) return;
-  git(dir, ["fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*"]);
-}
-
-function pushed(dir: string): boolean {
-  trackOrigin(dir);
-  return (
-    gitText(dir, ["rev-list", "--count", "HEAD", "--not", "--remotes"]) === "0"
-  );
 }
 
 // Files with uncommitted edits (or untracked) that the move to the pin would touch.
