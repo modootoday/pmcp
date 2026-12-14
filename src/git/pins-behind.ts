@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { git, gitOk, gitText } from "./exec.js";
+import { unpushed } from "./published.js";
 
 const TREE_GITLINK = /^160000 commit ([0-9a-f]{40})\t(.+)$/u;
 
@@ -18,6 +19,7 @@ function holdReason(dir: string, shared: boolean): string | null {
   if (dirty) return "it has uncommitted changes";
   if (!gitText(dir, ["for-each-ref", "--count=1", "refs/remotes"]))
     return "what its origin holds is unknown (no remote-tracking refs)";
+  if (unpushed(dir)) return "its commit is on no remote-tracking ref";
   return null;
 }
 
