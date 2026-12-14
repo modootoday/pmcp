@@ -5,8 +5,14 @@ import type { FileEdit, HookProjection } from "../types.js";
 export const HOOKS_FILE = ".codex/hooks.json";
 
 // Codex provides no project-directory variable, so the hook climbs from its own directory.
+// Only a tool call fails closed when the hook cannot start; a refused Stop would not end.
 export function command(event: string): string {
-  return climbCommand(`node ${HOOK_PATH} codex ${event}`);
+  return climbCommand(
+    `node ${HOOK_PATH} codex ${event}`,
+    undefined,
+    undefined,
+    event === "before_tool",
+  );
 }
 
 export function project(plan: HookProjection): FileEdit[] {

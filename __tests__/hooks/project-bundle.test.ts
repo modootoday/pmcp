@@ -1,10 +1,11 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,6 +16,8 @@ import { describe, expect, it, type TestContext } from "vitest";
 
 import { readConfig } from "../../src/config.js";
 import { sha256 } from "../../src/hooks/compiled.js";
+import { command as claudeCommand } from "../../src/hooks/runtimes/claude/projection.js";
+import { command as codexCommand } from "../../src/hooks/runtimes/codex/projection.js";
 import { project } from "../../src/project/apply.js";
 import { readSpec } from "../../src/project/spec.js";
 import { fixture } from "./helpers.js";
@@ -92,13 +95,13 @@ describe("hook bundle projection", () => {
     const claude = json(".claude/settings.json").hooks.PreToolUse;
     expect(claude).toHaveLength(1);
     expect(claude[0].hooks[0].command).toBe(
-      'node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude before_tool',
+      'node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude before_tool || exit 2',
     );
     expect(claude[0].matcher).toContain("Bash");
     expect(
       json(".codex/hooks.json").hooks.PreToolUse[0].hooks[0].command,
     ).toMatch(
-      /exec node \.agents\/pmcp-hooks\/hook\.mjs codex before_tool; fi;/u,
+      /then node \.agents\/pmcp-hooks\/hook\.mjs codex before_tool \|\| exit 2; exit 0; fi;/u,
     );
     expect(apply(true).code).toBe(0);
   });
@@ -128,6 +131,46 @@ describe("hook bundle projection", () => {
         runtime === "claude" ? "ask" : "deny",
       );
       expect(invoke(root, runtime, "ls -la")).toBeNull();
+    },
+  );
+
+  it("runs the projected codex hook after pmcp.toml is moved away", (t) => {
+    const { root, config, apply } = workspace(t);
+    apply();
+    renameSync(config, join(root, "elsewhere.toml"));
+    expect(verdict(invoke(root, "codex", "cat <<EOF > f\nx\nEOF"))).toBe(
+      "deny",
+    );
+    expect(invoke(root, "codex", "ls -la")).toBeNull();
+  });
+
+  it.for(["claude", "codex"] as const)(
+    "refuses a %s tool call with exit 2 when hook.mjs cannot start",
+    (runtime, t) => {
+      const { root, apply } = workspace(t);
+      apply();
+      rmSync(join(root, ".agents/pmcp-hooks/hook.mjs"));
+      const settings =
+        runtime === "claude" ? ".claude/settings.json" : ".codex/hooks.json";
+      const entry = JSON.parse(readFileSync(join(root, settings), "utf8")).hooks
+        .PreToolUse[0];
+      const run = spawnSync("sh", ["-c", entry.hooks[0].command], {
+        cwd: root,
+        env: { ...process.env, CLAUDE_PROJECT_DIR: root },
+        input: JSON.stringify(fixture(runtime, "PreToolUse.Bash")),
+        encoding: "utf8",
+      });
+      expect(run.status).toBe(2);
+    },
+  );
+
+  it.for(["claude", "codex"] as const)(
+    "keeps node's exit code for %s events other than the tool call",
+    (runtime) => {
+      const command = runtime === "claude" ? claudeCommand : codexCommand;
+      expect(command("before_tool")).toContain("|| exit 2");
+      for (const event of ["session_start", "stop"])
+        expect(command(event)).not.toContain("exit 2");
     },
   );
 

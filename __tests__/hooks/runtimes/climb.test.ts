@@ -46,9 +46,30 @@ describe("projected hooks find the project from their real directory", () => {
     const run = sh(climbCommand("pwd -P", allow), outside);
     expect(run.status).toBe(0);
     expect(run.stderr).toMatch(
-      /pmcp: no pmcp\.toml at or above .*; hook skipped/u,
+      /pmcp: no pmcp\.toml or projected hooks at or above .*; hook skipped/u,
     );
     expect(JSON.parse(run.stdout)).toEqual({ decision: "allow" });
+  });
+
+  it("stops at a projected bundle when pmcp.toml is gone", (t) => {
+    const { root } = scratch(t);
+    rmSync(join(root, "pmcp.toml"));
+    mkdirSync(join(root, ".agents/pmcp-hooks"), { recursive: true });
+    writeFileSync(join(root, ".agents/pmcp-hooks/hook.mjs"), "");
+    const run = sh(climbCommand("pwd -P"), join(root, "a/b"));
+    expect(run.status).toBe(0);
+    expect(run.stdout.trim()).toBe(root);
+  });
+
+  it("exits 2 when a fail-closed hook cannot start, and 0 after it passes", (t) => {
+    const { root } = scratch(t);
+    const cwd = join(root, "a/b");
+    const failed = sh(climbCommand("false", undefined, undefined, true), cwd);
+    expect(failed.status).toBe(2);
+    const passed = sh(climbCommand("true", undefined, undefined, true), cwd);
+    expect(passed.status).toBe(0);
+    expect(passed.stderr).toBe("");
+    expect(sh(climbCommand("false"), cwd).status).toBe(1);
   });
 
   it("starts from a directory the runtime names, as grok does", (t) => {
