@@ -25,6 +25,7 @@ import type {
 import { checkoutOf } from "../../sessions/checkout.js";
 import { gitCall, readScript } from "../shell/classify.js";
 import { SHELLS } from "../shell/vocabulary.js";
+import { wholeTreeTarget } from "./whole-tree.js";
 
 // Only `pmcp project` may write the files that judge a session, or it could switch the guards
 // off. The decision is what a command can touch, not how it is spelled: a path that resolves
@@ -437,6 +438,9 @@ function touchesBundle(
       : hits(operands(argv)[0] ?? "", dir, set, false);
   if (program === "git") {
     const sub = gitCall(argv).sub;
+    // A gitignored bundle names no path a whole-tree clean, stash or checkout-index is given.
+    const tree = wholeTreeTarget(step, dir);
+    if (tree !== undefined && hits(tree, tree, set, true)) return true;
     // Without --hard, reset only moves the index; --staged alone does the same for restore.
     if (
       sub === "reset" &&

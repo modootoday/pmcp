@@ -21,6 +21,7 @@ import { compiled, decide, fixture, guard } from "./helpers.js";
 let base = "";
 let main = "";
 let desk = "";
+let other = "";
 const BUNDLE = [
   ".agents/pmcp-hooks/hook-body.mjs",
   ".agents/pmcp-hooks/hook.mjs",
@@ -50,6 +51,9 @@ beforeAll(() => {
   git(main, "commit", "-q", "-m", "init");
   git(main, "worktree", "add", "-q", "-b", "desk", desk);
   lay(desk);
+  other = join(base, "other");
+  execFileSync("git", ["init", "-q", "-b", "main", other]);
+  mkdirSync(join(desk, "src"));
   symlinkSync(".agents/pmcp-hooks", join(desk, "sneaky"));
   writeFileSync(join(desk, "fix.patch"), "--- a/pmcp.lock\n+++ b/pmcp.lock\n");
   writeFileSync(join(desk, "plain.patch"), "--- a/notes\n+++ b/notes\n");
@@ -230,6 +234,53 @@ describe("git lines that name a checkout holding the bundle", () => {
   ])("refuses %j", async (command) => {
     const text = command.replaceAll("MAIN", main);
     expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
+  });
+
+  it.each([
+    "git clean -fdx",
+    "git clean -fdX",
+    "git clean -f -d -x -e notes",
+    "git clean -fdxe notes",
+    "git -C .agents clean -fdx",
+    "git -C MAIN clean -fdx",
+    "cd /tmp && git -C MAIN clean -fdx",
+    "cd /tmp && git -C / -C MAIN clean -fdx",
+    "git stash -a",
+    "git stash -u",
+    "git stash push --include-untracked",
+    "git stash push --all -m keep",
+    "git stash save -u wip",
+    "git stash push -u --pathspec-from-file=list",
+    "cd src && git stash --all",
+    "git checkout-index -f -a",
+    "git checkout-index --all --force",
+    "git checkout-index -fa",
+    "cd /tmp && git --work-tree=MAIN clean -fdx",
+  ])("refuses the whole-tree %j", async (command) => {
+    const text = command.replaceAll("MAIN", main);
+    expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
+  });
+
+  it.each([
+    "git clean -n -x",
+    "git clean -ndX",
+    "git clean --dry-run -fdx",
+    "git clean -fd src/",
+    "git clean -fdx -e build src",
+    "cd src && git clean -fdx",
+    "git stash",
+    "git stash push -m wip",
+    "git stash push -u -- src",
+    "git stash -u src",
+    "git stash list",
+    "git checkout-index -a",
+    "git checkout-index -f -- notes",
+    "git -C OTHER clean -fdx",
+    "git -C OTHER stash -a",
+    "cd OTHER && git checkout-index -f -a",
+  ])("lets the scoped %j through", async (command) => {
+    const text = command.replaceAll("OTHER", other);
+    expect(await verdicts("Bash", text), text).toEqual([undefined, undefined]);
   });
 
   // Two guards refuse the line; the one that knows why is the one that is heard.
