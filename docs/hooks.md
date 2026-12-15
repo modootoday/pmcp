@@ -364,62 +364,100 @@ without a system tier has, and pmcp says so: `pmcp doctor` reports the system ti
 **The system tier is root's.** `pmcp system install` writes the floor, the hook and the
 runtimes' managed settings under `/etc`, owned by root and writable by no one else:
 
-| File                                               | What it holds                                                                                                                                                                                                                                                                                                                     |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/etc/pmcp/policy.json`                            | The floor: the guards of `[system.guards]` and the paths below, compiled as `[hooks.guards]` is.                                                                                                                                                                                                                                  |
-| `/etc/pmcp/hook.mjs`                               | The hook, one self-contained file. It loads nothing from the project, `node_modules` or a user-writable cache.                                                                                                                                                                                                                    |
-| `/etc/claude-code/managed-settings.d/50-pmcp.json` | `allowManagedHooksOnly`, the hook for every event with `onFailure = "block"` on the tool event, `permissions.disableBypassPermissionsMode = "disable"`, the allowed `enabledPlugins`, and an `env` that pins `PATH` and `HOME` and empties `LD_PRELOAD`, `LD_LIBRARY_PATH` and `LD_AUDIT`.                                        |
-| `/etc/codex/requirements.toml`                     | `allow_managed_hooks_only = true`, `[features] hooks = true` (without it Codex runs no hook at all), `[hooks] managed_dir = "/etc/pmcp"` and the same hooks, `onFailure = "block"` on the tool event. pmcp owns this file whole: an unknown key there stops Codex from starting, so only keys measured against Codex are written. |
-| `/etc/pmcp/manifest.json`                          | The sha256 of every file the install wrote, so the next install refuses to overwrite one it did not write.                                                                                                                                                                                                                        |
+| File                                               | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/etc/pmcp/policy.json`                            | The floor: the guards of `[system.guards]`, the paths below and the hook's environment, compiled as `[hooks.guards]` is.                                                                                                                                                                                                                                                                                                                                                                           |
+| `/etc/pmcp/hook.mjs`                               | The hook, one self-contained file. It loads nothing from the project, `node_modules` or a user-writable cache.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `/etc/claude-code/managed-settings.d/50-pmcp.json` | `allowManagedHooksOnly`, the hook for every event with `onFailure = "block"` on the tool event, `permissions.disableBypassPermissionsMode = "disable"`, the allowed `enabledPlugins`, with `mcp_servers` set `allowManagedMcpServersOnly` and `allowedMcpServers`, with `known_marketplaces` set `strictKnownMarketplaces`, and an `env` that pins `PATH`, `HOME` and `SHELL=/bin/bash` and empties `BASH_ENV`, `ENV`, `CLAUDE_CODE_SHELL_PREFIX`, `LD_PRELOAD`, `LD_LIBRARY_PATH` and `LD_AUDIT`. |
+| `/etc/codex/requirements.toml`                     | `allow_managed_hooks_only = true`, `[features] hooks = true` (without it Codex runs no hook at all), `[hooks] managed_dir = "/etc/pmcp"` and the same hooks, `onFailure = "block"` on the tool event, and with `mcp_servers` an `[mcp_servers."<name>".identity]` table per allowed server; Codex disables any other server. pmcp owns this file whole: an unknown key there stops Codex from starting, so only keys measured against Codex are written.                                           |
+| `/etc/pmcp/manifest.json`                          | The sha256 of every file the install wrote, so the next install refuses to overwrite one it did not write and `pmcp doctor` notices a file changed since.                                                                                                                                                                                                                                                                                                                                          |
 
-Each hook runs as `/usr/bin/env -u NODE_OPTIONS -u LD_PRELOAD ... /usr/bin/node /etc/pmcp/hook.mjs <runtime> <event>`,
-so a variable the session's user sets cannot load code into it. With managed-only hooks on,
-neither runtime runs the hooks of the project, the user settings or a plugin that is not
-allowed; the system hook does the project's work instead:
+Each hook runs as `/usr/bin/env -i HOME=<home> LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=<path> TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs <runtime> <event>`:
+it starts with none of the session's variables, because any of them (`NODE_OPTIONS`, a preload,
+`OPENSSL_CONF`) can make the root-owned Node load the user's code. `HOME` locates the protected
+paths and the hook's own state, `PATH` is the one programs the guards start resolve from, and
+the locale and time zone keep output and log times stable; nothing else is needed, since the
+working directory and the session come in the payload. The hook resets its own environment to
+the same list from `policy.json` before any guard runs, so `git` and every other program it
+starts get it too. With managed-only hooks on, neither runtime runs the hooks of the project,
+the user settings or a plugin that is not allowed; the system hook does the project's work
+instead:
 
 - **It reads the project policy as data.** In a checkout with a bundle it reads
   `.agents/pmcp-hooks/policy.json`, verified against `pmcp.lock` as the project hook does but
   without the per-user verdict cache, and merges it with the floor. For each guard the
   stricter mode wins (`deny` > `graded` > `ask` > `warn` > `observe` > `off`); a floor guard
   keeps the floor's options. The project adds guards, checks, custom and external guards and
-  its session bookkeeping; it cannot lower or remove a floor guard. The runtimes, the
-  emergency switch and the protected paths come from the floor alone. A project policy that
-  is missing, edited or unverified leaves the floor alone in force, with a warning.
+  its session settings; it cannot lower or remove a floor guard. The runtimes, the emergency
+  switch, the protected paths and where state and logs live come from the floor alone: the
+  project's `stateDir`, `logFile` and `XDG_STATE_HOME` are ignored, and state goes under the
+  floor's `HOME`. A project policy that is missing, edited or unverified leaves the floor alone
+  in force; the session is told so in the context of its start and of each prompt, and nothing
+  is blocked for it.
 - **It guards what holds the guards.** Beyond the project bundle it refuses, as the bundle
-  guard does, a tool call that writes `~/.claude/settings.json`, `~/.claude/settings.local.json`,
-  `~/.codex/config.toml`, `~/.codex/hooks.json`, anything under `~/.claude/plugins`, or
-  anything under `/etc/pmcp`, `/etc/claude-code` and `/etc/codex`.
+  guard does, a tool call that writes `~/.claude.json`, `~/.claude/settings.json`,
+  `~/.claude/settings.local.json`, `~/.codex/config.toml`, `~/.codex/hooks.json`, the
+  project's `.mcp.json`, anything under `~/.claude/plugins`, or anything under `/etc/pmcp`,
+  `/etc/claude-code` and `/etc/codex`. It also refuses `claude plugin`, `claude mcp`,
+  `codex plugin` and `codex mcp`, and counts as writes into those paths a git command that is
+  not a reader run in one (`git -C`, `--work-tree`, `--git-dir`, or a `clone` into one),
+  `tar -x` and `unzip` extracting into one or into a directory above one (such as `~`).
+- **The emergency switch is root's.** `emergency_off_file` counts only while the file and its
+  directory are owned by root and writable by no one else; otherwise the hook ignores it and
+  says so at session start.
 - **It fails closed.** A floor that cannot be read or a hook that throws refuses the tool call
   (exit 2, and the runtime's `onFailure = "block"` covers a hook that does not start). Other
   events pass, since a refused Stop would keep a session from stopping.
 
-What the system tier still does not stop: the runtimes' own programs that write the guarded
-paths (`claude plugin install` run outside a tool call), a modified or different client that
-ignores managed settings, and the agents' user changing files the guards do not list. Codex
-has no managed `env`, so its hook command alone unsets the loader variables. A hard boundary
-for everything else still needs the agents under another user.
+What the system tier does not cover yet:
+
+- Shell start-up files (`~/.bashrc`, `~/.profile` and the like) and Claude's
+  `~/.claude/shell-snapshots`, which the agents' shells read and the agents' user can write.
+- Writes into the plugin cache by a program the parser does not know, or by a path built at
+  run time.
+- The runtimes' own programs run outside a tool call, a modified or different client that
+  ignores managed settings, and the agents' user changing files the guards do not list.
+
+These wait on a decision about an OS sandbox for the agents, which the operator has not made
+yet; pmcp does not try to close them with more patterns. Codex has no managed `env`, so its
+hook command alone empties the session's variables. A hard boundary still needs the agents
+under another user.
 
 ### `[system]`
 
 The system tier's source is a `[system]` table, in the project `pmcp.toml` or in a file passed
 with `--config` (such as one kept as `/etc/pmcp/pmcp.toml`). It reaches the host only through
-`pmcp system render` and a root `pmcp system install` that shows its diff first.
+`pmcp system render`, which prints the sha256 of each file and a digest of them all, and a root
+`pmcp system install <dir> --expect <digest>`. Install shows its diff first and writes nothing
+when the digest differs from the one passed, when a file it would replace is not one it wrote,
+or when the `node` it names, or a directory above it, is not root's or is writable by group or
+others. It stages every file beside its target, records the new manifest as
+`manifest.next.json` before the first rename and writes `manifest.json` last, so an install
+stopped part way is finished by the next one.
 
-| Key                  | Type    | Default                          | Meaning                                                                                                            |
-| -------------------- | ------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `home`               | path    | required                         | The agents' user's home: the protected paths are under it, and Claude's managed `env` pins `HOME` to it.           |
-| `targets`            | list    | `["claude", "codex"]`            | Runtimes that get managed settings. Only `claude` and `codex` have a system tier.                                  |
-| `path`               | string  | `/usr/local/sbin:...:/sbin:/bin` | The `PATH` Claude's managed `env` pins; absolute directories only.                                                 |
-| `node`               | path    | `/usr/bin/node`                  | The Node that runs the hook. Keep it root-owned.                                                                   |
-| `timeout_sec`        | integer | `30`                             | Claude's timeout for each hook.                                                                                    |
-| `enabled_plugins`    | list    | `[]`                             | The Claude plugins allowed under managed-only mode, as `name@marketplace`.                                         |
-| `emergency_off_file` | path    | none                             | An absolute path; while the file exists every guard passes. Put it where only root can write.                      |
-| `[system.guards]`    | table   | none                             | The floor's guards, written as under `[hooks.guards.<group>.<name>]`. `custom` and `external` stay in the project. |
+| Key                    | Type    | Default                          | Meaning                                                                                                                                            |
+| ---------------------- | ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `home`                 | path    | required                         | The agents' user's home: the protected paths and the hook's state are under it, and the managed `env` and the hook pin `HOME` to it.               |
+| `targets`              | list    | `["claude", "codex"]`            | Runtimes that get managed settings. Only `claude` and `codex` have a system tier.                                                                  |
+| `path`                 | string  | `/usr/local/sbin:...:/sbin:/bin` | The `PATH` Claude's managed `env` and the hook pin; absolute directories only.                                                                     |
+| `node`                 | path    | `/usr/bin/node`                  | The Node that runs the hook. Install refuses one that root does not own.                                                                           |
+| `timeout_sec`          | integer | `30`                             | Claude's timeout for each hook.                                                                                                                    |
+| `enabled_plugins`      | list    | `[]`                             | The Claude plugins allowed under managed-only mode, as `name@marketplace`.                                                                         |
+| `known_marketplaces`   | list    | none                             | Claude's `strictKnownMarketplaces`: tables with a `source` and its string fields, such as `{ source = "github", repo = "owner/name" }`.            |
+| `emergency_off_file`   | path    | none                             | An absolute path; while the file exists every guard passes. It counts only when the file and its directory are root's and writable by no one else. |
+| `[system.mcp_servers]` | table   | none                             | The MCP servers allowed, one `[system.mcp_servers.<name>]` each with exactly one of `command` or `url`, which Codex matches the server by.         |
+| `[system.guards]`      | table   | none                             | The floor's guards, written as under `[hooks.guards.<group>.<name>]`. `custom` and `external` stay in the project.                                 |
+
+Paths and `path` may hold only letters, digits and `. _ / : + -`, since they are written into a
+shell command.
 
 ```toml
 [system]
 home = "/srv/agent"
 enabled_plugins = ["fleet@tools"]
+
+[system.mcp_servers.docs]
+url = "https://mcp.example.com/docs"
 
 [system.guards.git.stage_all]
 mode = "deny"
@@ -427,6 +465,12 @@ mode = "deny"
 [system.guards.shell.in_place_edit]
 mode = "deny"
 ```
+
+`pmcp doctor` reports the system tier as `ok` only when `hook.mjs` and `policy.json` match the
+manifest, no install is left half done, each managed file holds managed-only hooks and a hook
+with `onFailure = "block"` (and Codex `[features] hooks = true`), the `node` is root's, and every
+file and directory is root's with no group or other write. Its features table then shows the
+mode each guard has with the floor merged in, and whether the system or the project tier set it.
 
 ### The project hook entries
 

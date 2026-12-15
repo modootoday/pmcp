@@ -60,7 +60,8 @@ running says so and names the install to run.</p>
 <p><strong>A system tier.</strong> Nothing changes until you install it: the project hooks keep working as
 before and stay what they were, a speed bump. To make the guards hold against the session&#39;s
 own user, add a <code>[system]</code> table, render it with <code>pmcp system render --out &lt;dir&gt;</code>, review
-the files and install them as root with <code>sudo pmcp system install &lt;dir&gt;</code> (see
+the files and install them as root with <code>sudo pmcp system install &lt;dir&gt; --expect &lt;digest&gt;</code>,
+passing the digest render printed (see
 <a href="/hooks/#security-boundaries">Security boundaries</a> and
 <a href="/commands/#system"><code>pmcp system</code></a>). The install turns on managed-only hooks in Claude
 Code and Codex, so after it the project hooks no longer run: the system hook reads the
