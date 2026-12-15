@@ -1,0 +1,47 @@
+# Written by pmcp system render. pmcp owns this file; change [system] and render again.
+allow_managed_hooks_only = true
+
+[features]
+hooks = true
+
+[hooks]
+managed_dir = "/etc/pmcp"
+
+[[hooks.SessionStart]]
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex session_start"
+
+[[hooks.UserPromptSubmit]]
+
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex prompt"
+
+[[hooks.PreToolUse]]
+matcher = ".*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex before_tool"
+onFailure = "block"
+
+[[hooks.PostToolUse]]
+matcher = ".*"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex after_tool"
+
+[[hooks.Stop]]
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex stop"
+
+[[hooks.SessionEnd]]
+
+[[hooks.SessionEnd.hooks]]
+type = "command"
+command = "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs codex session_end"

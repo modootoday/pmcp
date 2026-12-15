@@ -35,6 +35,8 @@ pmcp — the skills your installed packages ship
                itself
   owners       Who looks after a path, from [[owners]] in pmcp.toml
   mcp          Manage the project's shared remote MCP authentication
+  system       The root-owned guard floor: managed hooks for Claude Code and
+               Codex that a session cannot turn off
   validate     Check skills against the Agent Skills specification: given
                directories, or every skill the catalog reaches
   mailbox      Manage opt-in local peer mail and launcher credentials
