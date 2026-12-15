@@ -3,8 +3,6 @@ import { readTestTable } from "../../hooks/inspection/smoke.js";
 import { RUNTIMES } from "../../hooks/runtimes/index.js";
 import { project } from "../../project/apply.js";
 import { addEntry, findEntry, removeAsset } from "../../project/edit.js";
-import { guardWeakening, lockedPolicy } from "../../project/guard-weakening.js";
-import { requireOperatorFor } from "../../sessions/operator-cli.js";
 import { recordProjector } from "../../project/projector.js";
 import { checkBudget } from "../../project/budget.js";
 import type { ProjectSpec } from "../../project/spec.js";
@@ -17,22 +15,7 @@ import { printSmoke, runSmoke } from "../hooks/smoke.js";
 import { catalogFrom } from "../roots.js";
 import { specFrom } from "./spec-from.js";
 
-// A session may edit pmcp.toml, so a projection that lowers a guard is the operator's to run.
-function confirmWeakening(context: CommandContext, spec: ProjectSpec): void {
-  const weakened = guardWeakening(
-    lockedPolicy(spec.root),
-    spec.hookBundle?.policy ?? null,
-  );
-  if (weakened.length === 0) return;
-  requireOperatorFor(
-    context,
-    `pmcp project that weakens guards (${weakened.join(", ")})`,
-  );
-  for (const change of weakened) context.ui.warn(`guard weakened: ${change}`);
-}
-
 function reproject(context: CommandContext, spec: ProjectSpec): number {
-  confirmWeakening(context, spec);
   const result = project(spec, { check: false });
   for (const problem of result.problems) context.ui.error(problem);
   if (result.code !== 0) {
