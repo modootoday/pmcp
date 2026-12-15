@@ -1,23 +1,30 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { sha256 } from "./manifest.js";
+import type { CompiledPolicy } from "../hooks/compiled.js";
+import { claudeProblems, codexProblems } from "./managed-checks.js";
+import { readManifest, readPending, sha256 } from "./manifest.js";
+import { nodeProblem } from "./node-owner.js";
 import {
   CLAUDE_MANAGED,
   CODEX_REQUIREMENTS,
   MANAGED_DIRS,
+  SYSTEM_HOOK,
+  SYSTEM_MANIFEST,
   SYSTEM_POLICY,
   under,
 } from "./paths.js";
 
 export interface TierState {
-  // Installed and every file and directory of it owned by root with no group or other write.
+  // Installed as rendered, holding the floor, and every file and directory of it root's.
   readonly valid: boolean;
   readonly present: boolean;
   readonly problems: readonly string[];
   readonly policySha256?: string;
   // The runtimes whose managed files turn managed-only mode on, so project hooks do not run.
   readonly managedOnly: readonly ("claude" | "codex")[];
+  // The installed floor, for showing the modes that apply.
+  readonly floor?: CompiledPolicy;
 }
 
 const WRITABLE_BY_OTHERS = 0o022;
@@ -55,21 +62,54 @@ function read(root: string, path: string): string | null {
   }
 }
 
-function claudeManagedOnly(text: string | null): boolean {
-  if (text === null) return false;
+function parseFloor(text: string): CompiledPolicy | null {
   try {
-    return (
-      (JSON.parse(text) as { allowManagedHooksOnly?: unknown })
-        .allowManagedHooksOnly === true
-    );
+    const policy = JSON.parse(text) as CompiledPolicy;
+    return policy.system ? policy : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function codexManagedOnly(text: string | null): boolean {
-  if (text === null) return false;
-  return /^allow_managed_hooks_only\s*=\s*true\s*$/mu.test(text);
+// Each installed file must be the one install recorded; a hand edit or a stopped install shows.
+function manifestProblems(root: string): string[] {
+  let manifest;
+  let pending;
+  try {
+    manifest = readManifest(root);
+    pending = readPending(root);
+  } catch (error) {
+    return [(error as Error).message];
+  }
+  if (manifest === null) return [`${SYSTEM_MANIFEST} is absent`];
+  const problems = pending
+    ? ["an install stopped part way; run pmcp system install again"]
+    : [];
+  for (const path of [SYSTEM_POLICY, SYSTEM_HOOK]) {
+    const bytes = read(root, path);
+    if (bytes === null) problems.push(`${path} is absent`);
+    else if (manifest.files[path] !== sha256(bytes))
+      problems.push(`${path} differs from what install wrote`);
+  }
+  return problems;
+}
+
+function floorProblems(
+  root: string,
+  floor: CompiledPolicy,
+  owner: number,
+): string[] {
+  const problems: string[] = [];
+  if (floor.targets.includes("claude"))
+    problems.push(...claudeProblems(read(root, CLAUDE_MANAGED)));
+  if (floor.targets.includes("codex"))
+    problems.push(...codexProblems(read(root, CODEX_REQUIREMENTS)));
+  const node = floor.system?.node;
+  const unsafe = node
+    ? nodeProblem(root, node, owner)
+    : "the floor names no node";
+  if (unsafe) problems.push(unsafe);
+  return problems;
 }
 
 // owner is root (0) on a host; tests pass their own uid with a scratch root.
@@ -82,12 +122,18 @@ export function systemTierState(root = "/", owner = 0): TierState {
       problems: [`${SYSTEM_POLICY} is absent`],
       managedOnly: [],
     };
-  const problems = MANAGED_DIRS.flatMap((dir) =>
-    ownershipProblems(root, dir, owner),
-  );
+  const floor = parseFloor(policy);
+  const problems = [
+    ...MANAGED_DIRS.flatMap((dir) => ownershipProblems(root, dir, owner)),
+    ...manifestProblems(root),
+    ...(floor
+      ? floorProblems(root, floor, owner)
+      : [`${SYSTEM_POLICY} is not a system policy`]),
+  ];
   const managedOnly: ("claude" | "codex")[] = [];
-  if (claudeManagedOnly(read(root, CLAUDE_MANAGED))) managedOnly.push("claude");
-  if (codexManagedOnly(read(root, CODEX_REQUIREMENTS)))
+  if (claudeProblems(read(root, CLAUDE_MANAGED)).length === 0)
+    managedOnly.push("claude");
+  if (codexProblems(read(root, CODEX_REQUIREMENTS)).length === 0)
     managedOnly.push("codex");
   return {
     valid: problems.length === 0,
@@ -95,5 +141,6 @@ export function systemTierState(root = "/", owner = 0): TierState {
     problems,
     policySha256: sha256(policy),
     managedOnly,
+    ...(floor ? { floor } : {}),
   };
 }
