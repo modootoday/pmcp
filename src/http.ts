@@ -66,6 +66,13 @@ export interface SkillHttpOptions extends SkillServerOptions {
 
   readonly tiersFor?: (caller: SkillCaller) => readonly string[];
 
+  // Optional per-request catalog resolver; supersedes tiersFor when provided.
+  readonly resolveCatalog?: (
+    request: Request,
+    caller: SkillCaller,
+    base: readonly SkillEntry[],
+  ) => readonly SkillEntry[] | Promise<readonly SkillEntry[]>;
+
   readonly challenge?: string;
 
   readonly semantic?: SkillHttpSemanticOptions;
@@ -190,14 +197,27 @@ export function createSkillHttpHandler(
     );
     if (capped instanceof Response) return capped;
     const mailbox = await options.mailboxFor?.(caller);
-    return handlerFor(tiersFor(caller), mailbox).fetch(capped, {
-      authInfo: {
-        token: "",
-        clientId: caller.id,
-        scopes: [],
-        extra: { ...caller.claims },
-      },
-    });
+    const authInfo = {
+      token: "",
+      clientId: caller.id,
+      scopes: [],
+      extra: { ...caller.claims },
+    };
+    if (options.resolveCatalog) {
+      const resolved = await options.resolveCatalog(capped, caller, all);
+      // Create a fresh per-request handler so dynamic entries never leak across callers.
+      const isolated = createMcpHandler(() =>
+        createSkillServer({
+          ...options,
+          ...(mailbox ? { mailbox } : {}),
+          ...(embedder && vectors ? { embedder, vectors } : {}),
+          loadCatalog: () => [...resolved],
+          skillsExtension: { cacheScope: options.cacheScope ?? "private" },
+        }),
+      );
+      return isolated.fetch(capped, { authInfo });
+    }
+    return handlerFor(tiersFor(caller), mailbox).fetch(capped, { authInfo });
   };
 
   return {
