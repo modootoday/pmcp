@@ -1297,7 +1297,8 @@
                   "grok",
                   "antigravity",
                   "opencode",
-                  "project"
+                  "project",
+                  "system"
                 ]
               },
               "check": { "type": "string" },

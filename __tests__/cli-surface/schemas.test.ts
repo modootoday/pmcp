@@ -205,6 +205,7 @@ it("keeps the doctor schema's runtimes equal to the ones doctor checks", () => {
   expect(doctor.findings.items.properties.tool.enum).toEqual([
     ...TOOLS,
     "project",
+    "system",
   ]);
   expect(doctor.features.items.properties.cells.required).toEqual(RUNTIME_IDS);
 });

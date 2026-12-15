@@ -173,10 +173,12 @@ describe("read-only native memory metadata", () => {
         ui,
       }),
     ).toBe(0);
-    expect(JSON.parse(output).data).toEqual({
-      findings: [
-        { tool: "project", check: "outputs match sources", status: "ok" },
-      ],
-    });
+    const data = JSON.parse(output).data as { findings: { tool: string }[] };
+    expect(
+      data.findings.filter((finding) => finding.tool !== "system"),
+    ).toEqual([
+      { tool: "project", check: "outputs match sources", status: "ok" },
+    ]);
+    expect(Object.keys(data)).toEqual(["findings"]);
   });
 });
