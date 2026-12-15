@@ -93,17 +93,30 @@ function treeOf(dir: string): string | undefined {
   return checkoutOf(dir)?.root;
 }
 
-function untracked(parsed: Parsed): boolean {
-  return (
-    /[ua]/u.test(parsed.flags) ||
-    parsed.long.some(
-      (name) => name === "--include-untracked" || name === "--all",
-    )
-  );
+// Only ignored files are out of git's reach: the bundle is gitignored, and a removed tracked
+// or untracked bundle file now fails closed, so -u and a plain clean stay allowed.
+function ignored(parsed: Parsed): boolean {
+  return /a/u.test(parsed.flags) || parsed.long.includes("--all");
+}
+
+// Pathspec magic (:/, :(top), :!x, :^x) reaches beyond the words themselves.
+function magic(pathspec: readonly string[]): boolean {
+  return pathspec.some((word) => word.startsWith(":"));
+}
+
+const MAGIC_WRITERS = new Set(["checkout", "restore", "rm"]);
+
+function onlyIndex(sub: string, args: readonly string[]): boolean {
+  if (sub === "rm") return args.includes("--cached");
+  if (sub !== "restore") return false;
+  const staged = args.some((word) => word === "--staged" || word === "-S");
+  const worktree = args.some((word) => word === "--worktree" || word === "-W");
+  return staged && !worktree;
 }
 
 // The directory whose whole content a git step may remove or overwrite without naming a path:
-// clean from where it runs down, stash -u or -a and checkout-index -f -a over the checkout.
+// clean -x or -X from where it runs down, stash -a and checkout-index -f -a over the checkout, and
+// a pathspec with magic over the checkout.
 export function wholeTreeTarget(
   step: ShellStep,
   dir: string,
@@ -114,15 +127,15 @@ export function wholeTreeTarget(
   if (call.sub === "clean") {
     const { flags, long, pathspec } = parse(args, "clean");
     if (flags.includes("n") || long.includes("--dry-run")) return undefined;
+    if (!/[xX]/u.test(flags)) return undefined;
+    if (magic(pathspec)) return treeOf(where);
     return pathspec.length === 0 ? where : undefined;
   }
   if (call.sub === "stash") {
     const verb = args[0] ?? "";
     // The words after save are its message, never a pathspec.
     if (verb === "save")
-      return untracked(parse(args.slice(1), "stash"))
-        ? treeOf(where)
-        : undefined;
+      return ignored(parse(args.slice(1), "stash")) ? treeOf(where) : undefined;
     if (verb !== "" && verb !== "push" && !verb.startsWith("-"))
       return undefined;
     const rest = verb === "push" ? args.slice(1) : args;
@@ -130,8 +143,9 @@ export function wholeTreeTarget(
     // A pathspec read from a file is not shown to the guard.
     const named =
       parsed.pathspec.length > 0 &&
+      !magic(parsed.pathspec) &&
       !parsed.long.includes("--pathspec-from-file");
-    return untracked(parsed) && !named ? treeOf(where) : undefined;
+    return ignored(parsed) && !named ? treeOf(where) : undefined;
   }
   if (call.sub === "checkout-index") {
     const { flags, long } = parse(args, "checkout-index");
@@ -139,5 +153,7 @@ export function wholeTreeTarget(
     const force = flags.includes("f") || long.includes("--force");
     return all && force ? treeOf(where) : undefined;
   }
+  if (MAGIC_WRITERS.has(call.sub) && !onlyIndex(call.sub, args))
+    return magic(args) ? treeOf(where) : undefined;
   return undefined;
 }

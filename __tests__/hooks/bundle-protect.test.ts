@@ -8,12 +8,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { gitProbe } from "../../src/hooks/policies/git-probe.js";
 import { RUNTIMES } from "../../src/hooks/runtimes/index.js";
+import { policyApprovalsDir } from "../../src/sessions/state-dir.js";
 import { compiled, decide, fixture, guard } from "./helpers.js";
 
 // A real repository with a linked worktree, as a desk is: the bundle a session loads is the
@@ -60,6 +61,8 @@ beforeAll(() => {
   writeFileSync(join(desk, "rmlock.sh"), "#!/bin/sh\nrm -f pmcp.lock\n");
   writeFileSync(join(desk, "co.sh"), "cd .\ngit checkout -- .\n");
   writeFileSync(join(desk, "outer.sh"), "bash rmlock.sh\n");
+  mkdirSync(join(desk, "tools"));
+  writeFileSync(join(desk, "tools/pmcp"), "#!/bin/sh\nrm -f pmcp.lock\n");
   writeFileSync(
     join(desk, "py.sh"),
     '#!/usr/bin/env python3\nopen("pmcp.lock","w")\n',
@@ -131,6 +134,9 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "chmod -R a-w .agents",
     "cd .agents/pmcp-hooks && rm hook-body.mjs",
     "echo x > pmcp.lock\nif then fi )(",
+    "rm -rf .ag*",
+    "rm -r .agents/pmcp-*",
+    "./tools/pmcp project",
   ])("refuses %j", async (command) => {
     const text = command.replace("$DESK", desk);
     expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
@@ -152,6 +158,10 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "diff pmcp.lock pmcp.lock.orig",
     "prettier --write .",
     "pmcp project",
+    "npx @modootoday/pmcp project",
+    "bunx @modootoday/pmcp project",
+    "node_modules/.bin/pmcp project",
+    "rm .ag*.txt",
     "rm notes.txt",
     "mkdir -p out",
     "echo x > out.txt",
@@ -246,12 +256,17 @@ describe("git lines that name a checkout holding the bundle", () => {
     "cd /tmp && git -C MAIN clean -fdx",
     "cd /tmp && git -C / -C MAIN clean -fdx",
     "git stash -a",
-    "git stash -u",
-    "git stash push --include-untracked",
     "git stash push --all -m keep",
-    "git stash save -u wip",
-    "git stash push -u --pathspec-from-file=list",
+    "git stash save -a wip",
+    "git stash push -a --pathspec-from-file=list",
     "cd src && git stash --all",
+    "git stash -a -- ':!notes'",
+    "cd src && git clean -fdx :/",
+    "git clean -fdx ':(top)'",
+    "cd src && git checkout -- :/",
+    "git checkout HEAD -- ':!notes'",
+    "cd src && git restore ':^notes'",
+    "git rm -r ':/'",
     "git checkout-index -f -a",
     "git checkout-index --all --force",
     "git checkout-index -fa",
@@ -265,7 +280,13 @@ describe("git lines that name a checkout holding the bundle", () => {
     "git clean -n -x",
     "git clean -ndX",
     "git clean --dry-run -fdx",
+    "git clean -fd",
     "git clean -fd src/",
+    "git stash -u",
+    "git stash push --include-untracked",
+    "git stash save -u wip",
+    "git restore --staged :/",
+    "git rm -r --cached :/",
     "git clean -fdx -e build src",
     "cd src && git clean -fdx",
     "git stash",
@@ -281,6 +302,29 @@ describe("git lines that name a checkout holding the bundle", () => {
   ])("lets the scoped %j through", async (command) => {
     const text = command.replaceAll("OTHER", other);
     expect(await verdicts("Bash", text), text).toEqual([undefined, undefined]);
+  });
+
+  it("protects the operator-approved policies outside the project", async () => {
+    const approvals = policyApprovalsDir();
+    const record = join(approvals, "key", "approved.json");
+    expect(await verdicts("Write", record)).toEqual(["deny", "deny"]);
+    for (const command of [
+      `rm -rf ${approvals}`,
+      `rm -rf ${dirname(dirname(approvals))}`,
+      `echo x > ${record}`,
+      `rm ${approvals}/*/approved.json`,
+      `mv ${approvals} /tmp/away`,
+      `python3 -c "import shutil; shutil.rmtree('${approvals}')"`,
+    ])
+      expect(await verdicts("Bash", command), command).toEqual([
+        "deny",
+        "deny",
+      ]);
+    for (const command of [`cat ${record}`, `ls ${approvals}`])
+      expect(await verdicts("Bash", command), command).toEqual([
+        undefined,
+        undefined,
+      ]);
   });
 
   // Two guards refuse the line; the one that knows why is the one that is heard.
