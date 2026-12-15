@@ -3,9 +3,10 @@ import { readTestTable } from "../../hooks/inspection/smoke.js";
 import { RUNTIMES } from "../../hooks/runtimes/index.js";
 import { project } from "../../project/apply.js";
 import { addEntry, findEntry, removeAsset } from "../../project/edit.js";
+import { guardWeakening, lockedPolicy } from "../../project/guard-weakening.js";
+import { requireOperatorFor } from "../../sessions/operator-cli.js";
 import { recordProjector } from "../../project/projector.js";
 import { checkBudget } from "../../project/budget.js";
-import type { PolicyGate } from "../../project/policy-approval/gate.js";
 import type { ProjectSpec } from "../../project/spec.js";
 import {
   describeHookProblem,
@@ -14,20 +15,29 @@ import {
 import { configFrom } from "../config-from.js";
 import { printSmoke, runSmoke } from "../hooks/smoke.js";
 import { catalogFrom } from "../roots.js";
-import { gateFor, samePolicy } from "./policy-gate.js";
 import { specFrom } from "./spec-from.js";
 
-function reproject(
-  context: CommandContext,
-  spec: ProjectSpec,
-  gate: PolicyGate = gateFor(context, spec),
-): number {
+// A session may edit pmcp.toml, so a projection that lowers a guard is the operator's to run.
+function confirmWeakening(context: CommandContext, spec: ProjectSpec): void {
+  const weakened = guardWeakening(
+    lockedPolicy(spec.root),
+    spec.hookBundle?.policy ?? null,
+  );
+  if (weakened.length === 0) return;
+  requireOperatorFor(
+    context,
+    `pmcp project that weakens guards (${weakened.join(", ")})`,
+  );
+  for (const change of weakened) context.ui.warn(`guard weakened: ${change}`);
+}
+
+function reproject(context: CommandContext, spec: ProjectSpec): number {
+  confirmWeakening(context, spec);
   const result = project(spec, { check: false });
   for (const problem of result.problems) context.ui.error(problem);
   if (result.code !== 0) {
     return 1;
   }
-  gate.commit();
   recordProjector(spec);
   if (result.backup) {
     context.ui.info("backup", result.backup);
@@ -95,12 +105,9 @@ export function projectOrCheck(context: CommandContext): number {
 
 export function addAndProject(context: CommandContext, name: string): number {
   const spec = specFrom(context);
-  const gate = gateFor(context, spec);
   const added = addEntry(spec.root, findEntry(catalogFrom(context), name));
   context.ui.success(`added ${added.kind} ${added.name}`, added.path);
-  const next = specFrom(context);
-  samePolicy(gate, next);
-  return reproject(context, next, gate);
+  return reproject(context, specFrom(context));
 }
 
 export function removeAndProject(
@@ -108,11 +115,8 @@ export function removeAndProject(
   name: string,
 ): number {
   const spec = specFrom(context);
-  const gate = gateFor(context, spec);
   for (const path of removeAsset(spec.root, name)) {
     context.ui.success("removed", path);
   }
-  const next = specFrom(context);
-  samePolicy(gate, next);
-  return reproject(context, next, gate);
+  return reproject(context, specFrom(context));
 }

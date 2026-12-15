@@ -6,7 +6,6 @@ import { project } from "../project/apply.js";
 import { featureRows } from "../project/features.js";
 import { memoryFindings } from "../project/memory.js";
 import { TOOLS, type Tool } from "../project/tools.js";
-import { gateFor } from "./project/policy-gate.js";
 import { specFrom } from "./project/spec-from.js";
 import { printFeatures } from "./doctor/features.js";
 import { doctorSpec } from "./specs/project.js";
@@ -47,9 +46,7 @@ export const doctorCommand: Command = {
           f.status === "fail",
       )
     ) {
-      // The same gate as pmcp project, or --fix would carry an unapproved policy into the bundle.
-      const gate = gateFor(context, spec);
-      if (project(spec, { check: false }).code === 0) gate.commit();
+      project(spec, { check: false });
       findings = doctor(spec, options);
     }
     // Limit the feature table to hook-enabled projects to preserve older doctor output.

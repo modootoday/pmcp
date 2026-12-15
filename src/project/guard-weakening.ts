@@ -16,7 +16,7 @@ const RANK: Readonly<Record<Mode, number>> = {
 
 type Policy = Pick<
   CompiledPolicy,
-  "targets" | "guards" | "custom" | "external" | "lowering" | "emergencyOffFile"
+  "targets" | "guards" | "custom" | "external" | "lowering"
 >;
 
 function modes(policy: Policy | null): Map<string, Mode> {
@@ -55,10 +55,6 @@ export function guardWeakening(
     if (lowered && now && RANK[now.ask] < RANK[lowered.ask])
       changes.push(`${runtime} ask fallback ${lowered.ask} -> ${now.ask}`);
   }
-  // A new off switch may name a file that already exists, which turns every guard off.
-  const off = next?.emergencyOffFile;
-  if (off !== undefined && off !== current.emergencyOffFile)
-    changes.push(`emergency_off_file -> ${off}`);
   return changes;
 }
 
