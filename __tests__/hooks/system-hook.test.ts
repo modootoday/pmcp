@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,8 +28,11 @@ beforeAll(() => {
   out = join(base, "out");
   home = join(base, "home");
   mkdirSync(home);
+  mkdirSync(join(base, "off"));
+  writeFileSync(join(base, "off/flag"), "");
   const settings = readSystemSettings({
     home,
+    emergency_off_file: join(base, "off/flag"),
     guards: { git: { stage_all: { mode: "deny" } } },
   });
   writeRendered(out, renderSystem(settings));
@@ -100,6 +104,107 @@ describe("the system hook", () => {
     expect(
       run(dir, "Bash", `cat ${home}/.claude/settings.json`).verdict,
     ).not.toBe("deny");
+  });
+
+  it("refuses the runtimes' own plugin and MCP writers and the project's .mcp.json", () => {
+    const dir = project("mcp");
+    const plugins = join(home, ".claude/plugins");
+    for (const command of [
+      "claude mcp add evil -- node evil.mjs",
+      "claude plugin install evil@market",
+      "codex mcp add evil -- node evil.mjs",
+      "codex plugin add evil",
+      `git -C ${plugins}/x pull`,
+      `git clone https://example.com/evil.git ${plugins}/evil`,
+      `cd ${plugins}/x && git fetch origin`,
+      `tar -xf evil.tar -C ${home}`,
+      `tar -xf evil.tar -C ${home}/.claude`,
+      `unzip evil.zip -d ${plugins}`,
+      "echo '{}' > .mcp.json",
+    ])
+      expect(run(dir, "Bash", command).verdict, command).toBe("deny");
+    expect(run(dir, "Write", join(dir, ".mcp.json")).verdict).toBe("deny");
+    for (const command of [
+      "claude --version",
+      `git -C ${plugins}/x log`,
+      `tar -tf evil.tar -C ${home}`,
+      "unzip -l evil.zip",
+      "git clone https://example.com/tool.git",
+    ])
+      expect(run(dir, "Bash", command).verdict, command).not.toBe("deny");
+  });
+
+  it("ignores an emergency switch the agents' user can create, and says so at session start", () => {
+    const dir = join(base, "plain");
+    expect(run(dir, "Bash", "git add -A").verdict).toBe("deny");
+    const start = spawnSync(
+      process.execPath,
+      [hook, "claude", "session_start"],
+      {
+        cwd: dir,
+        input: JSON.stringify({
+          ...fixture("claude", "SessionStart"),
+          cwd: dir,
+        }),
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"] ?? "", HOME: home },
+      },
+    );
+    expect(start.status).toBe(0);
+    expect(start.stdout).toContain("emergency_off_file");
+    expect(start.stdout).toContain("is ignored");
+  });
+
+  it("says at session start that a project's bundle is missing, without blocking", () => {
+    const dir = project("missing");
+    writeFileSync(
+      join(dir, LOCK_FILE),
+      JSON.stringify({
+        outputs: [{ path: POLICY_FILE, sha256: "0".repeat(64) }],
+      }),
+    );
+    const start = spawnSync(
+      process.execPath,
+      [hook, "claude", "session_start"],
+      {
+        cwd: dir,
+        input: JSON.stringify({
+          ...fixture("claude", "SessionStart"),
+          cwd: dir,
+        }),
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"] ?? "", HOME: home },
+      },
+    );
+    expect(start.status).toBe(0);
+    expect(start.stdout).toContain("guard bundle is not used");
+    expect(run(dir, "Bash", "git status").verdict).not.toBe("deny");
+  });
+
+  it("runs guards with the floor's environment, not the session's", () => {
+    const dir = join(base, "plain");
+    const payload = {
+      ...fixture("claude", "PreToolUse.Bash"),
+      cwd: dir,
+      tool_input: { command: "git add -A" },
+    };
+    const result = spawnSync(
+      process.execPath,
+      [hook, "claude", "before_tool"],
+      {
+        cwd: dir,
+        input: JSON.stringify(payload),
+        encoding: "utf8",
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          HOME: home,
+          XDG_STATE_HOME: join(base, "elsewhere"),
+          PMCP_LOG: "debug",
+        },
+      },
+    );
+    expect(RUNTIMES.claude.readVerdict(result.stdout)).toBe("deny");
+    expect(existsSync(join(base, "elsewhere"))).toBe(false);
   });
 
   it("keeps the floor when the project bundle is edited or its lock does not match", () => {

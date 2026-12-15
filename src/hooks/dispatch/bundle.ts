@@ -25,6 +25,7 @@ import type {
 import { checkoutOf } from "../../sessions/checkout.js";
 import { gitCall, readScript } from "../shell/classify.js";
 import { SHELLS } from "../shell/vocabulary.js";
+import { intoDirs } from "./into-dirs.js";
 import { pmcpArgs } from "./pmcp-program.js";
 import { wholeTreeTarget } from "./whole-tree.js";
 
@@ -145,6 +146,9 @@ export interface Guarded {
   readonly spellings: readonly string[];
   // Whether an installed pmcp may write the set, as pmcp project writes the bundle.
   readonly trustPmcp: boolean;
+  // Whether extracting or changing a repository in a directory above the set counts as a write;
+  // off for the bundle, whose checkout is that directory.
+  readonly into: boolean;
 }
 
 // The deepest part of a path that exists is resolved, so a link above a file that is not
@@ -204,6 +208,7 @@ function guarded(input: HookInput): Guarded {
     trees: new Set(),
     spellings: SPELLINGS,
     trustPmcp: true,
+    into: false,
   };
 }
 
@@ -230,6 +235,7 @@ export function guardedPaths(
     trees,
     spellings,
     trustPmcp: false,
+    into: true,
   };
 }
 
@@ -476,6 +482,8 @@ function touchesBundle(
   if (program === "") return false;
   if (set.trustPmcp && pmcpArgs(argv) !== undefined) return false;
   if (runsBundleWriter(step, dir, set, depth)) return true;
+  if (set.into && intoDirs(step).some((word) => hits(word, dir, set, true)))
+    return true;
   if (program === "dd")
     return argv.some(
       (word) => word.startsWith("of=") && hits(word.slice(3), dir, set, false),
