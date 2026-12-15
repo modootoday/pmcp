@@ -5,27 +5,32 @@ import type { NativeBinding } from "../hooks/runtimes/types.js";
 import { SYSTEM_HOOK } from "./paths.js";
 import type { SystemSettings, SystemTarget } from "./settings.js";
 
-// The agent's user sets these, and each would run its own code inside the root-owned node
-// before the hook does: preloads, module paths, and a compile cache it could write.
-const UNSET = [
-  "LD_AUDIT",
-  "LD_LIBRARY_PATH",
-  "LD_PRELOAD",
-  "NODE_COMPILE_CACHE",
-  "NODE_OPTIONS",
-  "NODE_PATH",
-  "NODE_V8_COVERAGE",
-];
-
 const ALL_TOOLS: readonly ToolKind[] = ["shell", "edit", "read", "other"];
+
+// The hook starts with nothing of the session's environment: any inherited variable (a preload,
+// NODE_OPTIONS, OPENSSL_CONF) can make the root-owned node load the user's code. The payload
+// carries the cwd and session, so no runtime variable is needed.
+export function hookEnvironment(
+  settings: SystemSettings,
+): Readonly<Record<string, string>> {
+  return {
+    HOME: settings.home,
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8",
+    PATH: settings.path,
+    TZ: "UTC",
+  };
+}
 
 export function hookCommand(
   settings: SystemSettings,
   runtime: SystemTarget,
   event: NeutralEvent,
 ): string {
-  const unset = UNSET.map((name) => `-u ${name}`).join(" ");
-  return `/usr/bin/env ${unset} ${settings.node} ${SYSTEM_HOOK} ${runtime} ${event}`;
+  const env = Object.entries(hookEnvironment(settings))
+    .map(([name, value]) => `${name}=${value}`)
+    .join(" ");
+  return `/usr/bin/env -i ${env} ${settings.node} ${SYSTEM_HOOK} ${runtime} ${event}`;
 }
 
 // With managed-only mode on, the project's own hook entries no longer run, so the system hook

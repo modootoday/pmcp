@@ -29,6 +29,19 @@ function hookTables(settings: SystemSettings): string[] {
   return lines;
 }
 
+// A server Codex has that is not listed here, or whose command or URL differs, is disabled.
+function mcpTables(settings: SystemSettings): string[] {
+  if (!settings.mcpServers) return [];
+  const lines = ["", "[mcp_servers]"];
+  for (const server of settings.mcpServers) {
+    lines.push("", `[mcp_servers.${quoted(server.name)}.identity]`);
+    if (server.command !== undefined)
+      lines.push(`command = ${quoted(server.command)}`);
+    if (server.url !== undefined) lines.push(`url = ${quoted(server.url)}`);
+  }
+  return lines;
+}
+
 // /etc/codex/requirements.toml, owned whole by pmcp. [features] hooks = true is what keeps a
 // -c features.hooks=false from dropping every managed hook.
 export function codexRequirements(settings: SystemSettings): string {
@@ -42,6 +55,7 @@ export function codexRequirements(settings: SystemSettings): string {
     "[hooks]",
     `managed_dir = ${quoted(SYSTEM_DIR)}`,
     ...hookTables(settings),
+    ...mcpTables(settings),
     "",
   ].join("\n");
 }

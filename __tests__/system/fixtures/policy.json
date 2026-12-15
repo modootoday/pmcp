@@ -41,6 +41,7 @@
   "system": {
     "protect": {
       "files": [
+        "/home/agent/.claude.json",
         "/home/agent/.claude/settings.json",
         "/home/agent/.claude/settings.local.json",
         "/home/agent/.codex/config.toml",
@@ -51,7 +52,18 @@
         "/etc/pmcp",
         "/etc/claude-code",
         "/etc/codex"
+      ],
+      "projectFiles": [
+        ".mcp.json"
       ]
-    }
+    },
+    "env": {
+      "HOME": "/home/agent",
+      "LANG": "C.UTF-8",
+      "LC_ALL": "C.UTF-8",
+      "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "TZ": "UTC"
+    },
+    "node": "/usr/bin/node"
   }
 }

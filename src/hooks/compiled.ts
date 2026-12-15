@@ -95,12 +95,17 @@ export interface CompiledPolicy {
   readonly system?: SystemSection;
 }
 
-// Paths outside any project that hold the guards: runtime settings, plugins and /etc files.
+// The system floor's own facts: the paths outside any project that hold the guards, and the
+// environment the hook and the programs it runs use whatever the runtime passed.
 export interface SystemSection {
   readonly protect: {
     readonly files: readonly string[];
     readonly trees: readonly string[];
+    // Relative to the project root of each call.
+    readonly projectFiles: readonly string[];
   };
+  readonly env: Readonly<Record<string, string>>;
+  readonly node: string;
 }
 
 export function sha256(text: string): string {

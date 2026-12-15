@@ -1,15 +1,28 @@
 {
   "allowManagedHooksOnly": true,
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    {
+      "serverName": "docs"
+    },
+    {
+      "serverName": "local"
+    }
+  ],
   "enabledPlugins": {
     "fleet@tools": true,
     "model-router@tools": true
   },
   "env": {
+    "BASH_ENV": "",
+    "CLAUDE_CODE_SHELL_PREFIX": "",
+    "ENV": "",
     "HOME": "/home/agent",
     "LD_AUDIT": "",
     "LD_LIBRARY_PATH": "",
     "LD_PRELOAD": "",
-    "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "SHELL": "/bin/bash"
   },
   "hooks": {
     "SessionStart": [
@@ -17,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude session_start",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude session_start",
             "timeout": 30
           }
         ]
@@ -28,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude prompt",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude prompt",
             "timeout": 30
           }
         ]
@@ -39,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude before_tool",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude before_tool",
             "timeout": 30,
             "onFailure": "block"
           }
@@ -51,7 +64,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude after_tool",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude after_tool",
             "timeout": 30
           }
         ]
@@ -62,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude stop",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude stop",
             "timeout": 30
           }
         ]
@@ -73,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude session_end",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude session_end",
             "timeout": 30
           }
         ]
@@ -84,7 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/bin/env -u LD_AUDIT -u LD_LIBRARY_PATH -u LD_PRELOAD -u NODE_COMPILE_CACHE -u NODE_OPTIONS -u NODE_PATH -u NODE_V8_COVERAGE /usr/bin/node /etc/pmcp/hook.mjs claude notification",
+            "command": "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs claude notification",
             "timeout": 30
           }
         ]
@@ -93,5 +106,11 @@
   },
   "permissions": {
     "disableBypassPermissionsMode": "disable"
-  }
+  },
+  "strictKnownMarketplaces": [
+    {
+      "repo": "example/tools",
+      "source": "github"
+    }
+  ]
 }

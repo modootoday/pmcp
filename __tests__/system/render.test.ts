@@ -20,6 +20,11 @@ const GOLDEN = join(import.meta.dirname, "fixtures");
 const SAMPLE = {
   home: "/home/agent",
   enabled_plugins: ["model-router@tools", "fleet@tools"],
+  mcp_servers: {
+    docs: { url: "https://mcp.example.com/docs" },
+    local: { command: "/usr/local/bin/local-mcp" },
+  },
+  known_marketplaces: [{ source: "github", repo: "example/tools" }],
   guards: {
     git: { stage_all: { mode: "deny" } },
     shell: { in_place_edit: { mode: "deny" } },
@@ -73,13 +78,50 @@ describe("pmcp system render", () => {
     expect(codex).toMatch(/codex before_tool"\nonFailure = "block"/u);
   });
 
-  it("runs the hook by absolute paths with the user's preloads unset", () => {
+  it("runs the hook by absolute paths in an empty environment plus a fixed allowlist", () => {
     const claude = rendered("/etc/claude-code/managed-settings.d/50-pmcp.json");
-    for (const command of claude.match(/"command": "[^"]+"/gu) ?? []) {
-      expect(command).toContain("/usr/bin/env ");
-      expect(command).toContain("-u NODE_OPTIONS");
-      expect(command).toContain("/usr/bin/node /etc/pmcp/hook.mjs claude ");
-    }
+    const commands = claude.match(/"command": "[^"]+"/gu) ?? [];
+    expect(commands.length).toBeGreaterThan(0);
+    for (const command of commands)
+      expect(command).toMatch(
+        /^"command": "\/usr\/bin\/env -i HOME=\/home\/agent LANG=C\.UTF-8 LC_ALL=C\.UTF-8 PATH=\/\S+ TZ=UTC \/usr\/bin\/node \/etc\/pmcp\/hook\.mjs claude [a-z_]+"$/u,
+      );
+    const codex = rendered("/etc/codex/requirements.toml");
+    expect(codex).toContain('command = "/usr/bin/env -i HOME=/home/agent ');
+  });
+
+  it("clears the variables that run code in the agents' shells", () => {
+    const claude = JSON.parse(
+      rendered("/etc/claude-code/managed-settings.d/50-pmcp.json"),
+    );
+    expect(claude.env).toMatchObject({
+      BASH_ENV: "",
+      CLAUDE_CODE_SHELL_PREFIX: "",
+      ENV: "",
+      LD_PRELOAD: "",
+      SHELL: "/bin/bash",
+    });
+  });
+
+  it("allows only the MCP servers and marketplaces [system] lists", () => {
+    const claude = JSON.parse(
+      rendered("/etc/claude-code/managed-settings.d/50-pmcp.json"),
+    );
+    expect(claude.allowManagedMcpServersOnly).toBe(true);
+    expect(claude.allowedMcpServers).toEqual([
+      { serverName: "docs" },
+      { serverName: "local" },
+    ]);
+    expect(claude.strictKnownMarketplaces).toEqual([
+      { repo: "example/tools", source: "github" },
+    ]);
+    const codex = rendered("/etc/codex/requirements.toml");
+    expect(codex).toContain(
+      '[mcp_servers."local".identity]\ncommand = "/usr/local/bin/local-mcp"',
+    );
+    expect(codex).toContain(
+      '[mcp_servers."docs".identity]\nurl = "https://mcp.example.com/docs"',
+    );
   });
 
   it("writes only under the out directory and drops a target no longer listed", (t) => {
@@ -109,6 +151,9 @@ describe("pmcp system render", () => {
     [{ ...SAMPLE, colour: "red" }, "unknown key colour"],
     [{ ...SAMPLE, guards: { custom: {} } }, "stays in [hooks.guards]"],
     [{ ...SAMPLE, emergency_off_file: ".off" }, "absolute path"],
+    [{ ...SAMPLE, home: "/home/a b" }, "may hold only letters"],
+    [{ ...SAMPLE, mcp_servers: { x: {} } }, "exactly one of command or url"],
+    [{ ...SAMPLE, known_marketplaces: [{ repo: "a/b" }] }, "needs a source"],
   ])("refuses the settings %j", (raw, message) => {
     expect(() => readSystemSettings(raw)).toThrow(message);
   });
