@@ -43,9 +43,9 @@ function mergeLowering(
   return merged;
 }
 
-// The floor plus what the project adds. Targets, the emergency switch, failure handling and the
-// protected system paths come from the floor alone; bookkeeping (state, logs, sessions) and the
-// project's own checks come from the project.
+// The floor plus what the project adds. Targets, the emergency switch, failure handling, the
+// protected system paths and where state and logs live come from the floor alone; session
+// settings and the project's own checks come from the project.
 export function mergePolicies(
   floor: CompiledPolicy,
   project: CompiledPolicy | null,
@@ -60,9 +60,7 @@ export function mergePolicies(
       : {}),
     ...(floor.failure ? { failure: floor.failure } : {}),
     ...(project.failureCalls ? { failureCalls: project.failureCalls } : {}),
-    ...(project.stateDir ? { stateDir: project.stateDir } : {}),
-    ...(project.logFile ? { logFile: project.logFile } : {}),
-    log: project.log,
+    log: floor.log,
     sessions: project.sessions,
     guards: mergeGuards(floor.guards, project.guards),
     custom: project.custom,

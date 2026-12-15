@@ -14,7 +14,9 @@ export function readFloor(file: string): CompiledPolicy {
     policy.contract !== 2 ||
     !Array.isArray(policy.guards) ||
     !Array.isArray(policy.targets) ||
-    !policy.system
+    !policy.system ||
+    typeof policy.system.env !== "object" ||
+    !Array.isArray(policy.system.protect?.projectFiles)
   )
     throw new Error(`${file} is not a pmcp system policy`);
   return policy;

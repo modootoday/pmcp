@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 import { mergePolicies } from "../../src/hooks/system-entry/merge.js";
 import { compiled, guard } from "./helpers.js";
 
-const SYSTEM = { protect: { files: ["/h/.claude/settings.json"], trees: [] } };
+const SYSTEM = {
+  protect: {
+    files: ["/h/.claude/settings.json"],
+    trees: [],
+    projectFiles: [".mcp.json"],
+  },
+  env: { HOME: "/h", PATH: "/usr/bin:/bin" },
+  node: "/usr/bin/node",
+};
 
 function floor() {
   return compiled(
@@ -54,9 +62,10 @@ describe("the system floor merged with a project policy", () => {
     });
   });
 
-  it("adds the project's own guards, checks and bookkeeping", () => {
+  it("adds the project's own guards and checks but not where state and logs live", () => {
     const project = compiled([guard("git.discard_work", "graded")], {
       stateDir: ".state",
+      logFile: "/tmp/elsewhere.log",
       custom: [
         {
           name: "lint",
@@ -70,7 +79,8 @@ describe("the system floor merged with a project policy", () => {
     const merged = mergePolicies(floor(), project);
     expect(modes(merged)["git.discard_work"]).toBe("graded");
     expect(merged.custom).toHaveLength(1);
-    expect(merged.stateDir).toBe(".state");
+    expect(merged.stateDir).toBeUndefined();
+    expect(merged.logFile).toBeUndefined();
   });
 
   it("takes targets, the emergency switch, failure handling and protected paths from the floor only", () => {
@@ -79,7 +89,10 @@ describe("the system floor merged with a project policy", () => {
       emergencyOffFile: ".off",
       failure: { timeoutMs: 1, retry: 0, pass: ["read"] },
       lowering: { codex: { ask: "warn" }, gemini: { ask: "warn" } },
-      system: { protect: { files: [], trees: [] } },
+      system: {
+        ...SYSTEM,
+        protect: { files: [], trees: [], projectFiles: [] },
+      },
     });
     const merged = mergePolicies(floor(), project);
     expect(merged.targets).toEqual(["claude", "codex"]);

@@ -10,8 +10,11 @@ import { hookLogger } from "./entry/logger.js";
 import { readStdin, writeStdout } from "./entry/stdin.js";
 import { gitProbe } from "./policies/git-probe.js";
 import { guestFor, runtime } from "./runtimes/index.js";
+import { pinEnvironment } from "./system-entry/environment.js";
 import { readFloor, SYSTEM_POLICY_NAME } from "./system-entry/floor.js";
 import { mergePolicies } from "./system-entry/merge.js";
+import { withNotices } from "./system-entry/notices.js";
+import { trustedOffFile } from "./system-entry/off-file.js";
 import { projectPolicy } from "./system-entry/project.js";
 import { createFilesStore } from "../sessions/files-store.js";
 import { leaseFilesFor, pauseFileFor } from "../sessions/lease-files.js";
@@ -38,6 +41,7 @@ export async function systemMain(
   };
   try {
     const floor = readFloor(policyFile);
+    pinEnvironment(process.env, floor.system!.env);
     const payload: unknown = JSON.parse(readStdin() || "{}");
     adapter = guestFor(projected, payload, floor.targets);
     if (!floor.targets.includes(adapter.id)) return pass();
@@ -46,18 +50,27 @@ export async function systemMain(
     const probe = adapter.normalize(native, payload, process.cwd());
     if (!probe) return pass();
     const found = projectPolicy(probe.cwd);
-    const compiled = mergePolicies(floor, found.policy);
+    const notices: string[] = [];
+    const merged = mergePolicies(floor, found.policy);
+    const { emergencyOffFile: offFile, ...withoutOff } = merged;
+    const distrusted = offFile !== undefined && !trustedOffFile(offFile);
+    const compiled = distrusted ? withoutOff : merged;
+    if (distrusted)
+      notices.push(
+        `pmcp: the system emergency_off_file ${offFile} is ignored: it and its directory must be root's and writable by no one else.`,
+      );
+    if (found.problem)
+      notices.push(
+        `pmcp: this project's guard bundle is not used (${found.problem}); only the system floor applies. Ask the operator to run pmcp project.`,
+      );
     const input = adapter.normalize(native, payload, found.root);
     if (!input) return pass();
     const log = hookLogger(found.root, compiled, adapter.id, event).child({
       session: input.session.id,
       component: "hooks.system",
     });
-    if (found.problem)
-      log.warn("project policy not used; the system floor applies", {
-        problem: found.problem,
-      });
-    const stateDir = projectStateDir(found.root, compiled.stateDir);
+    for (const notice of notices) log.warn(notice);
+    const stateDir = projectStateDir(found.root, undefined);
     const pauseFile = pauseFileFor(
       found.root,
       stateDir,
@@ -83,7 +96,7 @@ export async function systemMain(
       ...(compiled.policySha256 ? { policySha256: compiled.policySha256 } : {}),
       now: () => performance.now(),
     });
-    const out = adapter.render(input, decision);
+    const out = adapter.render(input, withNotices(decision, event, notices));
     writeStdout(out.stdout);
     return out.exitCode;
   } catch (error) {

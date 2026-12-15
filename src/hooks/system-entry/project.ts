@@ -1,7 +1,12 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-import { POLICY_FILE, readCompiled, type CompiledPolicy } from "../compiled.js";
+import {
+  LOCK_FILE,
+  POLICY_FILE,
+  readCompiled,
+  type CompiledPolicy,
+} from "../compiled.js";
 import { checkoutOf } from "../../sessions/checkout.js";
 
 export interface ProjectFound {
@@ -27,5 +32,17 @@ export function projectPolicy(cwd: string): ProjectFound {
     if (up === dir) break;
     dir = up;
   }
-  return { root: checkoutOf(cwd)?.root ?? resolve(cwd), policy: null };
+  const root = checkoutOf(cwd)?.root ?? resolve(cwd);
+  return { root, policy: null, ...missingBundle(root) };
+}
+
+// A checkout whose pmcp.lock pins a bundle that is gone lost its own guards.
+function missingBundle(root: string): { problem?: string } {
+  try {
+    const lock = readFileSync(join(root, LOCK_FILE), "utf8");
+    if (!lock.includes(POLICY_FILE)) return {};
+    return { problem: `pmcp.lock lists ${POLICY_FILE}, which is missing` };
+  } catch {
+    return {};
+  }
 }
