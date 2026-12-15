@@ -8,15 +8,10 @@ import { failClosed, failedEntry, rawFailure } from "./entry/fail-closed.js";
 import {
   LockUnreadableError,
   PolicyIntegrityError,
+  readCompiled,
   type CompiledPolicy,
 } from "./compiled.js";
-import { readApproved } from "./approved-policy.js";
 import { lockRepair } from "./entry/lock-repair.js";
-import {
-  compiledBeside,
-  outsideApproval,
-  unapprovedNotice,
-} from "./entry/outside-approval.js";
 import type { HookInput } from "./contract.js";
 import { hookLogger } from "./entry/logger.js";
 import { pauseFileAnswer, stateDirAnswer } from "./entry/state-dir.js";
@@ -61,16 +56,7 @@ export async function main(
   let payload: unknown = null;
   let input: HookInput | null = null;
   try {
-    const approved = readApproved(root);
-    const found = compiledBeside(root, approved);
-    if (
-      found === null ||
-      (approved !== null && approved.sha256 !== found.policySha256)
-    ) {
-      writeStdout(outsideApproval(projected, event, root, found));
-      return 0;
-    }
-    compiled = found;
+    compiled = readCompiled(root);
     payload = JSON.parse(readStdin() || "{}");
     adapter = guestFor(projected, payload, compiled.targets);
     log = hookLogger(root, compiled, adapter.id, event);
@@ -98,15 +84,13 @@ export async function main(
       ),
       ...(pauseFile ? { pauseFile } : {}),
     });
-    const dispatched = await dispatch(input, compiled, {
+    const decision = await dispatch(input, compiled, {
       log: run,
       git: gitProbe,
       store,
       ...(compiled.policySha256 ? { policySha256: compiled.policySha256 } : {}),
       now: () => performance.now(),
     });
-    const decision =
-      approved === null ? unapprovedNotice(input, dispatched) : dispatched;
     const out = adapter.render(input, decision);
     writeStdout(out.stdout);
     const duration_ms = Math.round(performance.now() - started);
