@@ -6,7 +6,7 @@ export const systemSpec: CommandSpec = {
   examples: [
     "pmcp system render --out ./system-tier",
     "sudo pmcp system install ./system-tier --dry-run",
-    "sudo pmcp system install ./system-tier",
+    "sudo pmcp system install ./system-tier --expect <digest>",
   ],
   subcommands: [
     {
@@ -21,21 +21,28 @@ export const systemSpec: CommandSpec = {
       name: "install",
       describe:
         "As root, show the diff and write a rendered system tier into /etc",
-      usage: "pmcp system install <dir> [--dry-run] [--root <dir>]",
-      options: ["dry-run", "root"],
-      examples: ["sudo pmcp system install ./system-tier"],
+      usage:
+        "pmcp system install <dir> --expect <digest> [--dry-run] [--root <dir>]",
+      options: ["expect", "dry-run", "root"],
+      examples: ["sudo pmcp system install ./system-tier --expect <digest>"],
     },
   ],
   describe:
     "The root-owned guard floor: managed hooks for Claude Code and Codex that a session cannot turn off",
   usage:
-    "pmcp system render --out <dir> [--config <file>] | pmcp system install <dir> [--dry-run] [--root <dir>]",
+    "pmcp system render --out <dir> [--config <file>] | pmcp system install <dir> --expect <digest> [--dry-run] [--root <dir>]",
   options: [
     configOption,
     {
       name: "out",
       describe: "render: the directory to write under, mirroring /etc.",
       placeholder: "<dir>",
+    },
+    {
+      name: "expect",
+      describe:
+        "install: the digest pmcp system render printed; install refuses a render that differs.",
+      placeholder: "<digest>",
     },
     dryRunOption("install: show the diff and write nothing."),
     {

@@ -1,48 +1,36 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
+  readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it, type TestContext } from "vitest";
 
 import {
   installSystem,
+  planInstall,
   renderSystem,
+  sha256,
   SystemInstallError,
   writeRendered,
 } from "../../src/system/index.js";
+import { manifestText } from "../../src/system/manifest.js";
 import { readSystemSettings } from "../../src/system/settings.js";
+import { scratchHost, SELF } from "./scratch-host.js";
 
 const SAMPLE = {
   home: "/home/agent",
   guards: { git: { stage_all: { mode: "deny" } } },
 };
-const SELF = { uid: process.getuid!(), gid: process.getgid!() };
 
 function scratch(t: TestContext, raw: Record<string, unknown> = SAMPLE) {
-  const base = mkdtempSync(join(tmpdir(), "pmcp-install-"));
-  t.onTestFinished(() => rmSync(base, { recursive: true, force: true }));
-  const source = join(base, "render");
-  const root = join(base, "root");
-  mkdirSync(root);
-  writeRendered(source, renderSystem(readSystemSettings(raw)));
-  const install = (more: { dryRun?: boolean; uid?: number } = {}) =>
-    installSystem({
-      source,
-      root,
-      uid: more.uid ?? 0,
-      owner: SELF,
-      dryRun: more.dryRun ?? false,
-    });
-  return { base, source, root, install };
+  return scratchHost(t, raw);
 }
 
 function mode(path: string): string {
@@ -83,6 +71,7 @@ describe("pmcp system install", () => {
     expect(Object.keys(manifest.files).sort()).toEqual(
       [...result.written].sort(),
     );
+    expect(existsSync(join(root, "etc/pmcp/manifest.next.json"))).toBe(false);
   });
 
   it("shows a diff and writes nothing on a dry run", (t) => {
@@ -97,12 +86,102 @@ describe("pmcp system install", () => {
     expect(existsSync(join(root, "etc"))).toBe(false);
   });
 
+  it("names the digest of the manifest it would write", (t) => {
+    const { source, digest } = scratch(t);
+    const files = renderSystem(readSystemSettings(SAMPLE));
+    const shas = Object.fromEntries(
+      files.map((file) => [file.path, sha256(file.content)]),
+    );
+    expect(digest()).toBe(sha256(manifestText(shas)));
+    expect(existsSync(source)).toBe(true);
+  });
+
+  it("refuses without --expect, and writes nothing", (t) => {
+    const { root, options } = scratch(t);
+    expect(() => installSystem(options())).toThrow(
+      /pass --expect [0-9a-f]{64}/u,
+    );
+    expect(existsSync(join(root, "etc"))).toBe(false);
+  });
+
+  it("refuses a render whose digest differs, but still plans the diff", (t) => {
+    const { root, options, install } = scratch(t);
+    const plan = planInstall(options({ expect: "0".repeat(64) }));
+    expect(plan.diff.length).toBeGreaterThan(0);
+    expect(plan.refused).toEqual([
+      expect.stringMatching(
+        /^the render's digest is [0-9a-f]{64}, not the expected 0+$/u,
+      ),
+    ]);
+    expect(() => install({ expect: "0".repeat(64) })).toThrow(
+      "nothing was written",
+    );
+    expect(existsSync(join(root, "etc"))).toBe(false);
+  });
+
+  it("refuses a node the agents' user could replace", (t) => {
+    const { root, install } = scratch(t);
+    chmodSync(join(root, "usr/bin"), 0o777);
+    expect(() => install()).toThrow(
+      /node \/usr\/bin\/node: .*\/usr\/bin is writable by group or others/u,
+    );
+    expect(existsSync(join(root, "etc"))).toBe(false);
+  });
+
+  it("refuses a node owned by someone else", (t) => {
+    const { options } = scratch(t);
+    const plan = planInstall(
+      options({ owner: { uid: SELF.uid + 1, gid: SELF.gid } }),
+    );
+    expect(plan.refused.join("\n")).toMatch(/is owned by uid \d+/u);
+  });
+
+  it("refuses a missing node", (t) => {
+    const { root, install } = scratch(t, {
+      ...SAMPLE,
+      node: "/opt/node/bin/node",
+    });
+    expect(() => install()).toThrow("node /opt/node/bin/node does not exist");
+    expect(existsSync(join(root, "etc"))).toBe(false);
+  });
+
   it("changes nothing on a second install of the same render", (t) => {
     const { install } = scratch(t);
     install();
     const again = install();
     expect(again.written).toEqual([]);
     expect(again.diff).toEqual([]);
+  });
+
+  it("finishes an install that stopped between its renames", (t) => {
+    const { root, render, install } = scratch(t);
+    install();
+    render({ ...SAMPLE, targets: ["claude"] });
+    const second = renderSystem(
+      readSystemSettings({ ...SAMPLE, targets: ["claude"] }),
+    );
+    const pending = Object.fromEntries(
+      second.map((file) => [file.path, sha256(file.content)]),
+    );
+    const policy = second.find(
+      (file) => file.path === "/etc/pmcp/policy.json",
+    )!;
+    writeFileSync(
+      join(root, "etc/pmcp/manifest.next.json"),
+      manifestText(pending),
+    );
+    writeFileSync(join(root, "etc/pmcp/policy.json"), policy.content);
+    writeFileSync(join(root, "etc/pmcp/hook.mjs.pmcp-1.tmp"), "half");
+    render({ ...SAMPLE, guards: {} });
+    const result = install();
+    expect(result.diff[0]).toContain("an earlier install stopped part way");
+    expect(result.written).toContain("/etc/pmcp/policy.json");
+    expect(existsSync(join(root, "etc/pmcp/manifest.next.json"))).toBe(false);
+    expect(readdirSync(join(root, "etc/pmcp")).sort()).toEqual([
+      "hook.mjs",
+      "manifest.json",
+      "policy.json",
+    ]);
   });
 
   it("refuses to overwrite a file it did not write, and writes nothing", (t) => {

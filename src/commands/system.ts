@@ -10,12 +10,16 @@ import {
 } from "../cli/command.js";
 import { invocation } from "../cli/invocation.js";
 import {
-  installSystem,
+  applyInstall,
+  planInstall,
   readSystemSettings,
+  renderDigest,
   renderSystem,
+  sha256,
   SystemInstallError,
   SystemRenderError,
   writeRendered,
+  type InstallOptions,
   type SystemSettings,
 } from "../system/index.js";
 import { configFrom } from "./config-from.js";
@@ -46,10 +50,16 @@ function render(context: CommandContext): number {
     throw new ArgumentError(`[system.guards] ${(error as Error).message}`);
   }
   const dir = resolve(context.cwd, out);
-  for (const path of writeRendered(dir, files)) context.ui.info("wrote", path);
+  const written = writeRendered(dir, files);
+  const shas: Record<string, string> = {};
+  for (const [index, file] of files.entries()) {
+    shas[file.path] = sha256(file.content);
+    context.ui.info("wrote", `${written[index]} sha256 ${shas[file.path]}`);
+  }
+  const digest = renderDigest(shas);
   context.ui.success(
-    "Rendered the system tier",
-    `review it, then: sudo ${invocation(context.env)} system install ${out}`,
+    `Rendered the system tier, digest ${digest}`,
+    `review it, then: sudo ${invocation(context.env)} system install ${out} --expect ${digest}`,
   );
   return EXIT.ok;
 }
@@ -61,21 +71,27 @@ function install(context: CommandContext): number {
       "name the rendered directory: pmcp system install <dir>",
     );
   const dryRun = context.args.flags.has("dry-run");
+  const expect = one(context.args, "expect");
+  const options: InstallOptions = {
+    source: resolve(context.cwd, source),
+    root: resolve(context.cwd, one(context.args, "root") ?? "/"),
+    uid: process.getuid?.() ?? -1,
+    owner: ROOT_OWNER,
+    dryRun,
+    ...(expect === undefined ? {} : { expect }),
+  };
   let result;
   try {
-    result = installSystem({
-      source: resolve(context.cwd, source),
-      root: resolve(context.cwd, one(context.args, "root") ?? "/"),
-      uid: process.getuid?.() ?? -1,
-      owner: ROOT_OWNER,
-      dryRun,
-    });
+    const plan = planInstall(options);
+    // The operator sees what would change before anything is written, refused or not.
+    if (plan.diff.length > 0) context.ui.data(`${plan.diff.join("\n")}\n`);
+    context.ui.info("digest", plan.digest);
+    result = applyInstall(plan, options);
   } catch (error) {
     if (!(error instanceof SystemInstallError)) throw error;
     context.ui.error(error.message);
     return EXIT.failure;
   }
-  if (result.diff.length > 0) context.ui.data(`${result.diff.join("\n")}\n`);
   const changes = result.written.length + result.removed.length;
   if (changes === 0) {
     context.ui.success("The system tier is already installed as rendered");

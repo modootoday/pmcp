@@ -5,6 +5,7 @@ export const SYSTEM_DIR = "/etc/pmcp";
 export const SYSTEM_POLICY = `${SYSTEM_DIR}/policy.json`;
 export const SYSTEM_HOOK = `${SYSTEM_DIR}/hook.mjs`;
 export const SYSTEM_MANIFEST = `${SYSTEM_DIR}/manifest.json`;
+export const SYSTEM_PENDING = `${SYSTEM_DIR}/manifest.next.json`;
 export const CLAUDE_MANAGED_DIR = "/etc/claude-code";
 export const CLAUDE_MANAGED = `${CLAUDE_MANAGED_DIR}/managed-settings.d/50-pmcp.json`;
 export const CODEX_MANAGED_DIR = "/etc/codex";

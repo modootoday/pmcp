@@ -3,7 +3,7 @@ pmcp system
   session cannot turn off
 
   pmcp system render --out <dir> [--config <file>] | pmcp system install <dir>
-  [--dry-run] [--root <dir>]
+  --expect <digest> [--dry-run] [--root <dir>]
 
   Subcommands
     render   Write the system tier from [system] under a directory, changing
@@ -13,14 +13,16 @@ pmcp system
   Run pmcp system <subcommand> --help for one subcommand's usage.
 
   Options
-    --config <file>  A pmcp.toml to read instead of the nearest one.
-    --out <dir>      render: the directory to write under, mirroring /etc.
-    --dry-run        install: show the diff and write nothing.
-    --root <dir>     install: the host root to write under (default /), for an
-                     image or chroot build.
+    --config <file>    A pmcp.toml to read instead of the nearest one.
+    --out <dir>        render: the directory to write under, mirroring /etc.
+    --expect <digest>  install: the digest pmcp system render printed; install
+                       refuses a render that differs.
+    --dry-run          install: show the diff and write nothing.
+    --root <dir>       install: the host root to write under (default /), for an
+                       image or chroot build.
 
   Examples
     pmcp system render --out ./system-tier
     sudo pmcp system install ./system-tier --dry-run
-    sudo pmcp system install ./system-tier
+    sudo pmcp system install ./system-tier --expect <digest>
 
