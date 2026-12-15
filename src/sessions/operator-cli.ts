@@ -21,14 +21,14 @@ export function operatorSettingsFor(context: CommandContext): OperatorSettings {
   }
 }
 
-function probe(context: CommandContext): OperatorProbe {
+export function operatorProbe(context: CommandContext): OperatorProbe {
   return { env: context.env, tty: process.stdin.isTTY === true };
 }
 
 export function isOperator(context: CommandContext): boolean {
-  return operatorCheck(operatorSettingsFor(context), probe(context)).ok;
+  return operatorCheck(operatorSettingsFor(context), operatorProbe(context)).ok;
 }
 
 export function requireOperatorFor(context: CommandContext, verb: string) {
-  requireOperator(verb, operatorSettingsFor(context), probe(context));
+  requireOperator(verb, operatorSettingsFor(context), operatorProbe(context));
 }

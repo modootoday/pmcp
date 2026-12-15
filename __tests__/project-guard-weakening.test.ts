@@ -13,6 +13,7 @@ import { describe, expect, it, type TestContext } from "vitest";
 import { Ui } from "../src/cli/ui.js";
 import { dispatch } from "../src/commands/index.js";
 import { guardWeakening } from "../src/project/guard-weakening.js";
+import { policyApprovalDir } from "../src/sessions/state-dir.js";
 import { operatorToken } from "./operator-token.js";
 
 const policy = (over: Record<string, unknown> = {}) => ({
@@ -67,6 +68,14 @@ describe("guardWeakening", () => {
     expect(guardWeakening(policy() as never, next as never)).toEqual([]);
   });
 
+  it("counts a new emergency off switch, which may name a file that exists", () => {
+    const next = policy({ emergencyOffFile: "package.json" });
+    expect(guardWeakening(policy() as never, next as never)).toEqual([
+      "emergency_off_file -> package.json",
+    ]);
+    expect(guardWeakening(next as never, next as never)).toEqual([]);
+  });
+
   it("counts every guard when the bundle goes away", () => {
     expect(guardWeakening(policy() as never, null)).toHaveLength(5);
   });
@@ -96,7 +105,12 @@ function project(t: TestContext) {
   };
   const policyText = () =>
     readFileSync(join(root, ".agents/pmcp-hooks/policy.json"), "utf8");
+  // Without the approved record, the lock-pinned policy on disk is what a projection is weighed against.
+  const forget = () =>
+    rmSync(policyApprovalDir(root), { recursive: true, force: true });
+  t.onTestFinished(forget);
   return {
+    forget,
     write,
     policyText,
     agent: () => runAs({ CLAUDECODE: "1" }),
@@ -106,9 +120,10 @@ function project(t: TestContext) {
 
 describe("pmcp project that weakens a guard", () => {
   it("is refused inside an agent session and leaves policy.json as it was", async (t) => {
-    const { write, policyText, agent } = project(t);
+    const { forget, write, policyText, agent } = project(t);
     write("deny");
     expect((await agent()).code).toBe(0);
+    forget();
     const before = policyText();
     write("off");
     const refused = await agent();
@@ -132,10 +147,11 @@ describe("pmcp project that weakens a guard", () => {
     expect(policyText()).toContain('"warn"');
   });
 
-  it("lets a session make a guard stronger", async (t) => {
-    const { write, policyText, agent } = project(t);
+  it("lets a session make a guard stronger on a host with no approved record", async (t) => {
+    const { forget, write, policyText, agent } = project(t);
     write("warn");
     expect((await agent()).code).toBe(0);
+    forget();
     write("deny");
     expect((await agent()).code).toBe(0);
     expect(policyText()).toContain('"deny"');

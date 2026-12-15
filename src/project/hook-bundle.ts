@@ -1,7 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { HOOK_BODY_FILE, HOOK_FILE, POLICY_FILE } from "../hooks/compiled.js";
+import {
+  HOOK_BODY_FILE,
+  HOOK_FILE,
+  POLICY_FILE,
+  type CompiledPolicy,
+} from "../hooks/compiled.js";
 import { NATIVE_HOOK_FILES } from "../hooks/runtimes/index.js";
 import type { FileEdit } from "../hooks/runtimes/types.js";
 import type { Output } from "./outputs.js";
@@ -33,6 +38,11 @@ function bundleSource(name: string): string {
   return readFileSync(file, "utf8");
 }
 
+// The bytes of policy.json; the lock and the approved record both pin their hash.
+export function policyText(policy: CompiledPolicy): string {
+  return `${JSON.stringify(policy, null, 2)}\n`;
+}
+
 export function bundleFiles(spec: ProjectSpec): Output[] {
   if (!spec.hookBundle?.policy) return [];
   return [
@@ -45,7 +55,7 @@ export function bundleFiles(spec: ProjectSpec): Output[] {
     {
       kind: "file",
       path: POLICY_FILE,
-      content: `${JSON.stringify(spec.hookBundle.policy, null, 2)}\n`,
+      content: policyText(spec.hookBundle.policy),
     },
     ...(spec.hookBundle.files ?? []).map((file): Output => ({
       kind: "file",
