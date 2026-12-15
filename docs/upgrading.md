@@ -17,13 +17,15 @@ running says so and names the install to run.
 
 ## From 0.48 to 0.49
 
-**The operator-approved policy.** The first `pmcp project` (or `add`, `remove`,
-`doctor --fix`) after the upgrade records the policy it writes as approved on this host,
-outside the project; from then on a projection that changes the guard policy, stronger or
-weaker, is the operator's to run, and a hook whose `policy.json` is not the approved one
-refuses tool calls until the operator runs `pmcp project`. Run that first `pmcp project`
-yourself, from your own terminal, with the `pmcp.toml` you mean to keep. See
-[Security boundaries](hooks.md#security-boundaries).
+**A system tier.** Nothing changes until you install it: the project hooks keep working as
+before and stay what they were, a speed bump. To make the guards hold against the session's
+own user, add a `[system]` table, render it with `pmcp system render --out <dir>`, review
+the files and install them as root with `sudo pmcp system install <dir>` (see
+[Security boundaries](hooks.md#security-boundaries) and
+[`pmcp system`](commands.md#system)). The install turns on managed-only hooks in Claude
+Code and Codex, so after it the project hooks no longer run: the system hook reads the
+project's verified `policy.json` instead and adds its guards to the floor. Check the result
+with `pmcp doctor`, which reports the tier and whether every file under it is root-owned.
 
 **Hook command lines changed.** The Codex, Gemini, Antigravity and Grok entries now walk up
 to the bundle rather than to `pmcp.toml`, so `pmcp project` rewrites them; Codex asks you to

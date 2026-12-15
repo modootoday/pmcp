@@ -57,13 +57,15 @@ it: a lease-wrapped install (<code>pmcp heavy</code>) only warns about an unknow
 on, a refused key in a checkout whose <code>package.json</code> pins a newer pmcp than the one
 running says so and names the install to run.</p>
 <h2 id="from-048-to-049">From 0.48 to 0.49</h2>
-<p><strong>The operator-approved policy.</strong> The first <code>pmcp project</code> (or <code>add</code>, <code>remove</code>,
-<code>doctor --fix</code>) after the upgrade records the policy it writes as approved on this host,
-outside the project; from then on a projection that changes the guard policy, stronger or
-weaker, is the operator&#39;s to run, and a hook whose <code>policy.json</code> is not the approved one
-refuses tool calls until the operator runs <code>pmcp project</code>. Run that first <code>pmcp project</code>
-yourself, from your own terminal, with the <code>pmcp.toml</code> you mean to keep. See
-<a href="/hooks/#security-boundaries">Security boundaries</a>.</p>
+<p><strong>A system tier.</strong> Nothing changes until you install it: the project hooks keep working as
+before and stay what they were, a speed bump. To make the guards hold against the session&#39;s
+own user, add a <code>[system]</code> table, render it with <code>pmcp system render --out &lt;dir&gt;</code>, review
+the files and install them as root with <code>sudo pmcp system install &lt;dir&gt;</code> (see
+<a href="/hooks/#security-boundaries">Security boundaries</a> and
+<a href="/commands/#system"><code>pmcp system</code></a>). The install turns on managed-only hooks in Claude
+Code and Codex, so after it the project hooks no longer run: the system hook reads the
+project&#39;s verified <code>policy.json</code> instead and adds its guards to the floor. Check the result
+with <code>pmcp doctor</code>, which reports the tier and whether every file under it is root-owned.</p>
 <p><strong>Hook command lines changed.</strong> The Codex, Gemini, Antigravity and Grok entries now walk up
 to the bundle rather than to <code>pmcp.toml</code>, so <code>pmcp project</code> rewrites them; Codex asks you to
 review its hooks again before it runs them.</p>

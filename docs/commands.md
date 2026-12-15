@@ -330,7 +330,16 @@ pmcp doctor
 pmcp doctor --memory
 ```
 
-Inspect native configuration and prerequisites, including [native hook entries pmcp does not own](hooks.md#native-hook-entries-pmcp-does-not-own), which `project --check` also checks. The optional memory report shows enabled state and paths; it does not read memory contents or synchronize personal memory. [Doctor scope and runtime compatibility](project-configuration.md).
+Inspect native configuration and prerequisites, including [native hook entries pmcp does not own](hooks.md#native-hook-entries-pmcp-does-not-own), which `project --check` also checks. The optional memory report shows enabled state and paths; it does not read memory contents or synchronize personal memory. [Doctor scope and runtime compatibility](project-configuration.md). It also reports the [system tier](hooks.md#security-boundaries): absent, or present with the sha256 of its policy when every file and directory under `/etc/pmcp`, `/etc/claude-code` and `/etc/codex` is owned by root and writable by no one else, and "no system tier" with the reason otherwise. With a valid tier it says whether the project hooks are redundant (managed-only mode skips them).
+
+## system
+
+```sh
+pmcp system render --out ./system-tier [--config <pmcp.toml>]
+sudo pmcp system install ./system-tier [--dry-run]
+```
+
+`render` compiles the [`[system]` table](hooks.md#system) into `<out>/etc/...`, the same paths it will have under `/etc`: the floor policy, the self-contained hook and the Claude Code and Codex managed files. It writes nothing outside `--out`, and the same table always renders the same bytes. `install` copies a render into `/etc` as root: it prints the diff first (the hook as a sha256 change), refuses to overwrite a file it did not write or that changed since it wrote it, writes every file root-owned `0644` in `0755` directories and swaps them in only once all are staged, then records them in `/etc/pmcp/manifest.json`. `--dry-run` prints the diff and writes nothing. It exits 1 when run by anyone but root or when it refuses a file, and writes nothing then.
 
 ## validate
 
