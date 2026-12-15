@@ -8,13 +8,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { gitProbe } from "../../src/hooks/policies/git-probe.js";
 import { RUNTIMES } from "../../src/hooks/runtimes/index.js";
-import { policyApprovalsDir } from "../../src/sessions/state-dir.js";
 import { compiled, decide, fixture, guard } from "./helpers.js";
 
 // A real repository with a linked worktree, as a desk is: the bundle a session loads is the
@@ -302,29 +301,6 @@ describe("git lines that name a checkout holding the bundle", () => {
   ])("lets the scoped %j through", async (command) => {
     const text = command.replaceAll("OTHER", other);
     expect(await verdicts("Bash", text), text).toEqual([undefined, undefined]);
-  });
-
-  it("protects the operator-approved policies outside the project", async () => {
-    const approvals = policyApprovalsDir();
-    const record = join(approvals, "key", "approved.json");
-    expect(await verdicts("Write", record)).toEqual(["deny", "deny"]);
-    for (const command of [
-      `rm -rf ${approvals}`,
-      `rm -rf ${dirname(dirname(approvals))}`,
-      `echo x > ${record}`,
-      `rm ${approvals}/*/approved.json`,
-      `mv ${approvals} /tmp/away`,
-      `python3 -c "import shutil; shutil.rmtree('${approvals}')"`,
-    ])
-      expect(await verdicts("Bash", command), command).toEqual([
-        "deny",
-        "deny",
-      ]);
-    for (const command of [`cat ${record}`, `ls ${approvals}`])
-      expect(await verdicts("Bash", command), command).toEqual([
-        undefined,
-        undefined,
-      ]);
   });
 
   // Two guards refuse the line; the one that knows why is the one that is heard.

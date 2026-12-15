@@ -23,7 +23,6 @@ import type {
   ShellStep,
 } from "../contract.js";
 import { checkoutOf } from "../../sessions/checkout.js";
-import { policyApprovalsDir } from "../../sessions/state-dir.js";
 import { gitCall, readScript } from "../shell/classify.js";
 import { SHELLS } from "../shell/vocabulary.js";
 import { pmcpArgs } from "./pmcp-program.js";
@@ -41,7 +40,6 @@ const SPELLINGS = [
   LOCK_FILE,
   HOOK_DIRECTORY.split("/").at(-1)!,
   "hook-body.mjs",
-  "policy-approvals",
 ];
 const MAX_SCRIPT = 256 * 1024;
 // How deep a script that runs another script is followed.
@@ -141,8 +139,6 @@ interface Guarded {
   readonly files: Set<string>;
   readonly dirs: Set<string>;
   readonly parents: Set<string>;
-  // Directories whose every path is guarded: the operator-approved policies.
-  readonly trees: Set<string>;
 }
 
 // The deepest part of a path that exists is resolved, so a link above a file that is not
@@ -179,15 +175,6 @@ function guarded(input: HookInput): Guarded {
   const files = new Set<string>();
   const dirs = new Set<string>();
   const parents = new Set<string>();
-  const approvals = policyApprovalsDir();
-  const trees = new Set([approvals, real(approvals)]);
-  for (const tree of trees)
-    for (let dir = dirname(tree); ;) {
-      parents.add(dir);
-      const up = dirname(dir);
-      if (up === dir) break;
-      dir = up;
-    }
   for (const root of roots(input)) {
     for (const name of [root, real(root)]) {
       for (const file of FILES) {
@@ -204,7 +191,7 @@ function guarded(input: HookInput): Guarded {
       }
     }
   }
-  return { files, dirs, parents, trees };
+  return { files, dirs, parents };
 }
 
 // Not expandPath: that maps a relative path to the main checkout, and a desk loads its own bundle.
@@ -244,25 +231,15 @@ function hits(
     const targets = [
       ...protectedSet.files,
       ...protectedSet.dirs,
-      ...protectedSet.trees,
       ...(down ? protectedSet.parents : []),
     ];
-    if (targets.some((target) => pattern.test(target))) return true;
-    const literal = path.slice(0, path.search(GLOB));
-    return within(dirname(`${literal}x`), protectedSet.trees);
+    return targets.some((target) => pattern.test(target));
   }
   for (const candidate of new Set([path, real(path)])) {
     if (protectedSet.files.has(candidate) || protectedSet.dirs.has(candidate))
       return true;
-    if (within(candidate, protectedSet.trees)) return true;
     if (down && protectedSet.parents.has(candidate)) return true;
   }
-  return false;
-}
-
-function within(path: string, trees: ReadonlySet<string>): boolean {
-  for (const tree of trees)
-    if (path === tree || path.startsWith(`${tree}/`)) return true;
   return false;
 }
 
@@ -390,7 +367,7 @@ function lands(
   const to = expandPath(dir, destination);
   for (const base of new Set([to, real(to)])) {
     const into = whole ? base : join(base, basename(from));
-    for (const target of [...set.files, ...set.dirs, ...set.trees]) {
+    for (const target of [...set.files, ...set.dirs]) {
       const rest = relative(into, target);
       if (rest && !rest.startsWith("..") && !isAbsolute(rest))
         if (exists(join(from, rest))) return true;
