@@ -91,6 +91,16 @@ export interface CompiledPolicy {
   readonly lowering: Readonly<
     Partial<Record<RuntimeId, { readonly ask: AskFallback }>>
   >;
+  // Only in the system tier's /etc/pmcp/policy.json; a project policy never carries it.
+  readonly system?: SystemSection;
+}
+
+// Paths outside any project that hold the guards: runtime settings, plugins and /etc files.
+export interface SystemSection {
+  readonly protect: {
+    readonly files: readonly string[];
+    readonly trees: readonly string[];
+  };
 }
 
 export function sha256(text: string): string {
@@ -117,10 +127,14 @@ function readLockFile(path: string): {
   }
 }
 
-export function readCompiled(root: string): CompiledPolicy {
+// cache: false never reads or writes the verdict cache, which lives in a user-writable directory.
+export function readCompiled(
+  root: string,
+  options: { readonly cache?: boolean } = {},
+): CompiledPolicy {
   const policyPath = join(root, POLICY_FILE);
   const files = [policyPath, join(root, LOCK_FILE)];
-  const before = stampOf(files);
+  const before = options.cache === false ? null : stampOf(files);
   const text = readFileSync(policyPath, "utf8");
   const lock = readLockFile(files[1]!);
   const entry = lock.outputs?.find((output) => output.path === POLICY_FILE);

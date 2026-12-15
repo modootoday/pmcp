@@ -135,10 +135,16 @@ function findWrites(argv: readonly string[]): boolean {
   );
 }
 
-interface Guarded {
+export interface Guarded {
   readonly files: Set<string>;
   readonly dirs: Set<string>;
   readonly parents: Set<string>;
+  // Directories whose every path is guarded.
+  readonly trees: Set<string>;
+  // What an inline script or a script file must not spell out.
+  readonly spellings: readonly string[];
+  // Whether an installed pmcp may write the set, as pmcp project writes the bundle.
+  readonly trustPmcp: boolean;
 }
 
 // The deepest part of a path that exists is resolved, so a link above a file that is not
@@ -191,7 +197,40 @@ function guarded(input: HookInput): Guarded {
       }
     }
   }
-  return { files, dirs, parents };
+  return {
+    files,
+    dirs,
+    parents,
+    trees: new Set(),
+    spellings: SPELLINGS,
+    trustPmcp: true,
+  };
+}
+
+// Absolute files and trees guarded as the bundle is, with no program trusted to write them.
+export function guardedPaths(
+  fileList: readonly string[],
+  treeList: readonly string[],
+  spellings: readonly string[],
+): Guarded {
+  const files = new Set(fileList.flatMap((file) => [file, real(file)]));
+  const trees = new Set(treeList.flatMap((tree) => [tree, real(tree)]));
+  const parents = new Set<string>();
+  for (const path of [...files, ...trees])
+    for (let dir = dirname(path); ;) {
+      parents.add(dir);
+      const up = dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  return {
+    files,
+    dirs: new Set(),
+    parents,
+    trees,
+    spellings,
+    trustPmcp: false,
+  };
 }
 
 // Not expandPath: that maps a relative path to the main checkout, and a desk loads its own bundle.
@@ -231,15 +270,25 @@ function hits(
     const targets = [
       ...protectedSet.files,
       ...protectedSet.dirs,
+      ...protectedSet.trees,
       ...(down ? protectedSet.parents : []),
     ];
-    return targets.some((target) => pattern.test(target));
+    if (targets.some((target) => pattern.test(target))) return true;
+    const literal = path.slice(0, path.search(GLOB));
+    return within(dirname(`${literal}x`), protectedSet.trees);
   }
   for (const candidate of new Set([path, real(path)])) {
     if (protectedSet.files.has(candidate) || protectedSet.dirs.has(candidate))
       return true;
+    if (within(candidate, protectedSet.trees)) return true;
     if (down && protectedSet.parents.has(candidate)) return true;
   }
+  return false;
+}
+
+function within(path: string, trees: ReadonlySet<string>): boolean {
+  for (const tree of trees)
+    if (path === tree || path.startsWith(`${tree}/`)) return true;
   return false;
 }
 
@@ -264,18 +313,18 @@ function exists(path: string): boolean {
   }
 }
 
-function spells(text: string): boolean {
-  return SPELLINGS.some((spelling) => text.includes(spelling));
+function spells(text: string, set: Guarded): boolean {
+  return set.spellings.some((spelling) => text.includes(spelling));
 }
 
 // A script or a patch that spells a protected path out; one that cannot be read is not shown to.
-function namesInFile(path: string): boolean {
+function namesInFile(path: string, set: Guarded): boolean {
   try {
     const info = statSync(path);
     return (
       info.isFile() &&
       info.size <= MAX_SCRIPT &&
-      spells(readFileSync(path, "utf8"))
+      spells(readFileSync(path, "utf8"), set)
     );
   } catch {
     return false;
@@ -298,7 +347,7 @@ function interpreted(
     if (word.startsWith("-")) continue;
     const path = expandPath(dir, word);
     if (!exists(path)) {
-      if (spells(word)) return true;
+      if (spells(word, set)) return true;
       continue;
     }
     // The first file of a script language is the script; perl and awk take code inline.
@@ -309,7 +358,7 @@ function interpreted(
       program !== "gawk"
     ) {
       script = false;
-      if (namesInFile(path)) return true;
+      if (namesInFile(path, set)) return true;
     }
   }
   return false;
@@ -367,7 +416,7 @@ function lands(
   const to = expandPath(dir, destination);
   for (const base of new Set([to, real(to)])) {
     const into = whole ? base : join(base, basename(from));
-    for (const target of [...set.files, ...set.dirs]) {
+    for (const target of [...set.files, ...set.dirs, ...set.trees]) {
       const rest = relative(into, target);
       if (rest && !rest.startsWith("..") && !isAbsolute(rest))
         if (exists(join(from, rest))) return true;
@@ -409,9 +458,9 @@ function runsBundleWriter(
   // A script for another language is judged by what it spells, as an interpreter's code is.
   const bang = text.startsWith("#!") ? text.split("\n")[0]!.split(/\s+/u) : [];
   if (bang.some((word) => INTERPRETERS.has(basename(word))))
-    return spells(text);
+    return spells(text, set);
   const read = readScript(text);
-  if ("error" in read) return spells(text);
+  if ("error" in read) return spells(text, set);
   return judge(read, dir, set, depth + 1);
 }
 
@@ -424,7 +473,8 @@ function touchesBundle(
   const dir = resolve(cwd, step.dir);
   const program = basename(step.argv[0] ?? "");
   const argv = step.argv;
-  if (program === "" || pmcpArgs(argv) !== undefined) return false;
+  if (program === "") return false;
+  if (set.trustPmcp && pmcpArgs(argv) !== undefined) return false;
   if (runsBundleWriter(step, dir, set, depth)) return true;
   if (program === "dd")
     return argv.some(
@@ -459,7 +509,9 @@ function touchesBundle(
       return false;
     // A patch writes the files its text names, and the command line does not.
     if (sub === "apply" || sub === "am")
-      return operands(argv).some((word) => namesInFile(expandPath(dir, word)));
+      return operands(argv).some((word) =>
+        namesInFile(expandPath(dir, word), set),
+      );
     return (
       GIT_WRITERS.has(sub) &&
       operands(argv).some((word) => hits(word, dir, set, true))
@@ -498,24 +550,28 @@ function redirectsInto(
 }
 
 export function protectBundle(input: HookInput): Decision {
+  if (input.event !== "before_tool" || !input.tool) return {};
+  return touches(input, guarded(input))
+    ? { verdict: "deny", reason: REASON }
+    : {};
+}
+
+// Whether a tool call can write, move or remove a path of the set.
+export function touches(input: HookInput, set: Guarded): boolean {
   const tool = input.tool;
-  if (input.event !== "before_tool" || !tool) return {};
-  const refuse: Decision = { verdict: "deny", reason: REASON };
-  const set = guarded(input);
+  if (!tool) return false;
   if (tool.kind === "edit")
     return tool.paths.some((path) =>
       hits(resolve(input.cwd, path), input.cwd, set, false),
-    )
-      ? refuse
-      : {};
-  if (tool.kind !== "shell") return {};
+    );
+  if (tool.kind !== "shell") return false;
   const command = tool.command ?? "";
   const read = tool.steps
     ? { steps: tool.steps, redirects: tool.redirects ?? [] }
     : readScript(command);
   // A script the parser cannot read may still run its first lines: refuse it when it names one.
-  if ("error" in read) return spells(command) ? refuse : {};
-  return judge(read, input.cwd, set, 0) ? refuse : {};
+  if ("error" in read) return spells(command, set);
+  return judge(read, input.cwd, set, 0);
 }
 
 function judge(

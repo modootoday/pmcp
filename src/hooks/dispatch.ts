@@ -7,6 +7,7 @@ import { emergencyActive, protectOffFile } from "./dispatch/emergency.js";
 import { withSteps } from "./dispatch/enrich.js";
 import { runPolicy, type RunDeps } from "./dispatch/run-policy.js";
 import { selectPolicies } from "./dispatch/select.js";
+import { protectSystemPaths } from "./dispatch/system-paths.js";
 import { quietRepeatedStop } from "./dispatch/stop-loop.js";
 import { RUNTIMES } from "./runtimes/index.js";
 
@@ -32,7 +33,12 @@ export async function dispatch(
   );
   const composed = lower(
     // The bundle guard comes last: of two denies the first is shown, and a policy knows more.
-    compose([protect, ...decisions, protectBundle(input)]),
+    compose([
+      protect,
+      ...decisions,
+      protectBundle(input),
+      protectSystemPaths(input, compiled.system),
+    ]),
     compiled.lowering[input.runtime],
   );
   // A continued Stop is kept silent, so held context waits for the next event instead.
