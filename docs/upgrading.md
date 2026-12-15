@@ -15,6 +15,24 @@ it: a lease-wrapped install (`pmcp heavy`) only warns about an unknown top-level
 on, a refused key in a checkout whose `package.json` pins a newer pmcp than the one
 running says so and names the install to run.
 
+## From 0.48 to 0.49
+
+**The operator-approved policy.** The first `pmcp project` (or `add`, `remove`,
+`doctor --fix`) after the upgrade records the policy it writes as approved on this host,
+outside the project; from then on a projection that changes the guard policy, stronger or
+weaker, is the operator's to run, and a hook whose `policy.json` is not the approved one
+refuses tool calls until the operator runs `pmcp project`. Run that first `pmcp project`
+yourself, from your own terminal, with the `pmcp.toml` you mean to keep. See
+[Security boundaries](hooks.md#security-boundaries).
+
+**Hook command lines changed.** The Codex, Gemini, Antigravity and Grok entries now walk up
+to the bundle rather than to `pmcp.toml`, so `pmcp project` rewrites them; Codex asks you to
+review its hooks again before it runs them.
+
+**Bundle guard.** `git clean` is refused over a tree holding the bundle only with `-x` or
+`-X`, and `git stash` only with `-a`; `-u` and a plain `clean -fd` pass again. A script named
+`pmcp` that is not the installed pmcp is judged like any other script.
+
 ## From 0.46 to 0.47
 
 **`escalate_to` takes an alias.** Besides a role name, `[sessions.mailbox]` `escalate_to`

@@ -343,7 +343,7 @@ no longer matches pmcp.lock is still refused, table or not. The runtime timeout 
 projects covers every try plus the hook's startup, so the runtime never stops the hook
 before the table decides.
 
-A `hook-body.mjs` that cannot load at all (missing, empty, cut short or throwing) leaves `hook.mjs` with no guards, so it judges the tool call itself, from `failureCalls` in `policy.json` (where each runtime keeps the tool, command and paths of a call, written by `pmcp project`) and `[hooks.failure]`. Always let through is the repair: a shell call that is exactly `pmcp project` or `pmcp project --check` (also as `npx @modootoday/pmcp project` or by a path to the installed `pmcp`; the unscoped package of that name on npm is another program and does not pass), nothing chained. `pass = ["read"]` lets the read tools through, and `edit-own-worktree` an edit whose every path is inside the linked worktree whose bundle this is, with one line of warning on stderr; even then an edit is refused of the bundle files and their directory, `pmcp.lock`, `pmcp.toml` (it holds `[hooks.failure]`), anything under `node_modules` or `.git`, and any file named `pmcp` (what the repair would run), as written and with symlinks followed. A call is judged by the descriptor of its own runtime first and then by the others, so a call a runtime makes through another one's projection still finds the repair. Everything else is refused with exit 2 and a line that names the cause and says to run `pmcp project`; other events pass so a session can still start. With no `[hooks.failure]` table nothing but the repair passes. `policy.json` is read here without the hash check the body makes, which is one more reason the bundle files are ones a session may not write. If `hook.mjs` itself or `policy.json` cannot be read, only the operator can repair it, outside the session; so can they for a `policy.json` projected before `failureCalls` existed, which lets nothing through, the repair included, until `pmcp project` is run outside the session. A session cannot do that damage itself. The guard protects `hook-body.mjs`, `hook.mjs`, `policy.json` and `pmcp.lock` of the checkout the session works in and of the main checkout, and decides by what a call can touch, not by how it is spelled. Refused: a Write or Edit of one of them; a shell redirect into one, from a plain command or a group, subshell or loop; a program that is not a reader given a path that resolves to one (symlinks followed) or to `.agents/pmcp-hooks`, or given a glob that matches one; a recursive command given a directory that holds them (`rm -rf .`); `cp`, `mv`, `install` and `rsync` whose target is one, directly or by the name of a source copied into a directory; `mv` of a directory above them (`mv .agents x`) and a copy of a tree that holds them over such a directory (`cp -rT`, `rsync -a src/ .agents/`, `rsync --delete`); `ln` to a directory above them; `sed -i`, `find -delete` and `find -exec` of a program that is not a reader on one; `xxd -r`, `tree -o`, `dd of=` and `zip -m` onto one; a git command that rewrites the tree (`checkout`, `restore`, `reset --hard`, `apply`, `am`, `stash`, `clean`, `rm`, `mv`, `switch`; not `reset` or `restore --staged`, which only move the index) naming one, or applying a patch whose text names one; a git command that names no path and so acts on a whole tree that holds them, as when `.agents/` is gitignored (`git clean` without `-n` or a pathspec, judged from the directory it runs in after `-C` and `--work-tree`; `git stash -u` or `-a` without a pathspec and `git checkout-index -f -a`, judged by the checkout); an interpreter (`python`, `node`, `perl`, `ruby`, `php`, `awk`, `eval`) whose inline code or script file spells `pmcp.lock`, `pmcp-hooks` or `hook-body.mjs`; a shell run with `-c` is read the same way, and so is a shell script file that is run (`bash x.sh`, `sh x.sh`, `./x.sh`, `source x.sh`, `. x.sh`, up to three scripts deep), judged by the commands in it; a script for another language by what it spells; and a command the parser cannot read that spells one. Reading stays allowed (`cat`, `grep`, `diff`, `sed -n`, `perl -ne`, `cp` from one), and so do `git add`, `git diff`, `zip -r a.zip .` and `pmcp project`. Not covered: a program that builds a path at run time, a script that names no path of its own, a script file that is missing, larger than 256 KB or unreadable when the call is judged (a script the session writes and runs in the same command line is not there yet to be read), a program the script runs that is not a shell (judged only by its own command line), and a change by the operator or another tool outside a session.
+A `hook-body.mjs` that cannot load at all (missing, empty, cut short or throwing) leaves `hook.mjs` with no guards, so it judges the tool call itself, from `failureCalls` in `policy.json` (where each runtime keeps the tool, command and paths of a call, written by `pmcp project`) and `[hooks.failure]`. Always let through is the repair: a shell call that is exactly `pmcp project` or `pmcp project --check` (also as `npx @modootoday/pmcp project` or by a path to the installed `pmcp`; the unscoped package of that name on npm is another program and does not pass), nothing chained. `pass = ["read"]` lets the read tools through, and `edit-own-worktree` an edit whose every path is inside the linked worktree whose bundle this is, with one line of warning on stderr; even then an edit is refused of the bundle files and their directory, `pmcp.lock`, `pmcp.toml` (it holds `[hooks.failure]`), anything under `node_modules` or `.git`, and any file named `pmcp` (what the repair would run), as written and with symlinks followed. A call is judged by the descriptor of its own runtime first and then by the others, so a call a runtime makes through another one's projection still finds the repair. Everything else is refused with exit 2 and a line that names the cause and says to run `pmcp project`; other events pass so a session can still start. With no `[hooks.failure]` table nothing but the repair passes. `policy.json` is read here without the hash check the body makes, which is one more reason the bundle files are ones a session may not write. If `hook.mjs` itself or `policy.json` cannot be read, only the operator can repair it, outside the session; so can they for a `policy.json` projected before `failureCalls` existed, which lets nothing through, the repair included, until `pmcp project` is run outside the session. A session cannot do that damage itself. The guard protects `hook-body.mjs`, `hook.mjs`, `policy.json` and `pmcp.lock` of the checkout the session works in and of the main checkout, and decides by what a call can touch, not by how it is spelled. Refused: a Write or Edit of one of them; a shell redirect into one, from a plain command or a group, subshell or loop; a program that is not a reader given a path that resolves to one (symlinks followed) or to `.agents/pmcp-hooks`, or given a glob that matches one (for a recursive command, also a glob that matches a directory above them, as `rm -rf .ag*` does); a recursive command given a directory that holds them (`rm -rf .`); `cp`, `mv`, `install` and `rsync` whose target is one, directly or by the name of a source copied into a directory; `mv` of a directory above them (`mv .agents x`) and a copy of a tree that holds them over such a directory (`cp -rT`, `rsync -a src/ .agents/`, `rsync --delete`); `ln` to a directory above them; `sed -i`, `find -delete` and `find -exec` of a program that is not a reader on one; `xxd -r`, `tree -o`, `dd of=` and `zip -m` onto one; a git command that rewrites the tree (`checkout`, `restore`, `reset --hard`, `apply`, `am`, `stash`, `clean`, `rm`, `mv`, `switch`; not `reset` or `restore --staged`, which only move the index) naming one, or applying a patch whose text names one; a git command that names no path and so acts on a whole tree that holds them, as when `.agents/` is gitignored (`git clean -x` or `-X` without `-n` or a pathspec, judged from the directory it runs in after `-C` and `--work-tree`; `git stash -a` without a pathspec and `git checkout-index -f -a`, judged by the checkout), and `git checkout`, `restore`, `rm`, `clean -x` or `stash -a` given a pathspec with magic (`:/`, `:(top)`, `:!x`, `:^x`), judged by the checkout; `git clean` without `-x` and `git stash -u` never touch a gitignored bundle, and a bundle removed by any other means fails closed; an interpreter (`python`, `node`, `perl`, `ruby`, `php`, `awk`, `eval`) whose inline code or script file spells `pmcp.lock`, `pmcp-hooks` or `hook-body.mjs`; a shell run with `-c` is read the same way, and so is a shell script file that is run (`bash x.sh`, `sh x.sh`, `./x.sh`, `source x.sh`, `. x.sh`, up to three scripts deep), judged by the commands in it; a script for another language by what it spells; and a command the parser cannot read that spells one. Reading stays allowed (`cat`, `grep`, `diff`, `sed -n`, `perl -ne`, `cp` from one), and so do `git add`, `git diff`, `zip -r a.zip .` and pmcp itself: `pmcp`, `npx @modootoday/pmcp`, `bunx @modootoday/pmcp` and a path ending in `node_modules/.bin/pmcp`; a script elsewhere that is merely named `pmcp`, and the unscoped npm package of that name, are judged like any other program. The operator-approved policies under the state directory (see [Security boundaries](#security-boundaries)) are guarded the same way, every path in them included. Not covered: a program that builds a path at run time, a script that names no path of its own, a script file that is missing, larger than 256 KB or unreadable when the call is judged (a script the session writes and runs in the same command line is not there yet to be read), a program the script runs that is not a shell (judged only by its own command line), and a change by the operator or another tool outside a session.
 
 Either way the call carries one line naming the guard and the cause, e.g.
 `pmcp hooks: sessions.leases failed (timeout 2000 ms); refused`.
@@ -353,32 +353,62 @@ Either way the call carries one line naming the guard and the cause, e.g.
 Every agent session runs as the same user as the operator, so the hooks keep instructed agents
 and accidents away from the guards; they are a speed bump, not a boundary. A process of that
 user that does not go through a hooked tool call (a program the session starts in the
-background, another tool, a path built at run time) can still change the bundle, `pmcp.toml`
-or the runtime's settings. A hard boundary needs the agents under another user.
+background, another tool, a path built at run time or read from a variable such as
+`$XDG_STATE_HOME`) can still change the bundle, `pmcp.toml`, the approved record or the
+runtime's settings. A hard boundary needs the agents under another user.
 
-- **The bundle guard** refuses a tool call that writes, moves or removes `hook.mjs`,
-  `hook-body.mjs`, `policy.json` or `pmcp.lock`; what it refuses and what it does not cover
-  are listed under [`[hooks.failure]`](#hooksfailure).
+- **The approved policy is kept outside the project.** Each checkout has a record at
+  `$XDG_STATE_HOME/pmcp/policy-approvals/<checkout>/` (`~/.local/state` without
+  `XDG_STATE_HOME`): `approved.json` with the sha256 of the approved `policy.json`, the
+  `[sessions.operator]` settings it was approved under, when, and how (`first` or
+  `operator`), beside a copy of that `policy.json`. The `[sessions] state_dir` override is
+  not used for it, so nothing `pmcp.toml` names can move it. `<checkout>` is the checkout's
+  real path, so two worktrees of one repository each keep their own.
+- **Every writer of the bundle passes one gate.** `pmcp project`, `pmcp project add`,
+  `pmcp project remove` and `pmcp doctor --fix` work out the policy they would write before
+  they change anything. The same policy as the record is written without a question. A
+  different one, stronger or weaker, is [the operator's](project-configuration.md#the-operator)
+  to approve, checked as the record's operator settings say, not the working `pmcp.toml`'s
+  (a session can edit those); inside an agent session the command exits 1 and writes nothing,
+  `add` and `remove` included. Run by the operator, it prints one `guard weakened:` line per
+  guard (built-in, custom or external) removed or given a lower mode
+  (`deny` > `graded` > `ask` > `warn` > `observe` > `off`), runtime removed from `targets`,
+  ask fallback lowered from `deny` to `warn` or new `emergency_off_file`, and an
+  `operator settings changed:` line when `[sessions.operator]` changed, then records the new
+  policy. A changed custom guard script changes the policy's hash, so it counts as a change.
+- **The first projection on a host records itself.** With no record, a projection is weighed
+  against the `policy.json` that `pmcp.lock` pins, as before: only a weaker one needs the
+  operator. The policy it writes becomes the record, marked `first`. Until then every session
+  start hears that the policy is not yet approved on this host. A hosted runtime or CI job
+  without a persistent state directory starts each run without a record, so it projects and
+  runs as before.
+- **The hook fails closed when the policy is not the approved one.** On every call the hook
+  compares the `policy.json` hash it already verified against `pmcp.lock` with the record's,
+  reading only `approved.json`. When they differ, when `policy.json` or `pmcp.lock` is gone, or
+  when the record cannot be read, every tool call is refused with a line asking for the
+  operator to run `pmcp project` in their own terminal; the only call that passes is a bare
+  `pmcp project` (no other words, nothing chained), which cannot change the policy without the
+  operator. Session start and prompts pass with the same notice; other events pass silently.
+  This is what undoes a `git checkout`, `git revert` or `git reset --hard` to an older tracked
+  `policy.json` and `pmcp.lock`, a deleted `policy.json`, and a hand-edited pair. The
+  approved policy's `emergency_off_file`, not the projected one's, still turns the guards off.
+- **The record and the off switch are guarded.** The bundle guard refuses a tool call that
+  writes, moves or removes anything under `policy-approvals`, or a directory above it, as it
+  does for the bundle files; what it refuses and what it does not cover are listed under
+  [`[hooks.failure]`](#hooksfailure). Creating, changing or removing the `emergency_off_file`
+  is refused too, and pointing `emergency_off_file` at another file is a policy change.
 - **A hook that cannot start fails closed on tool calls.** Claude Code reads exit 1 as a
   pass, so the Claude entry for the tool event is `node ".../hook.mjs" claude before_tool || exit 2`,
   and the Codex one runs the hook without `exec` and ends with `|| exit 2`: a missing
   `hook.mjs` or a crash of Node itself refuses the call. Other events keep Node's exit code,
   since a refused Stop would keep a session from stopping. Gemini, Antigravity, Grok and
   OpenCode keep their entries as they were. The Codex, Gemini, Antigravity and Grok entries
-  walk up to the first directory that holds `pmcp.toml` or `.agents/pmcp-hooks/hook.mjs`, so
-  moving `pmcp.toml` away does not skip a projected bundle; the hook reads `policy.json`
-  against `pmcp.lock` and never needs `pmcp.toml` at run time.
-- **A projection that weakens a guard is the operator's to run.** Before `pmcp project`,
-  `pmcp project add` or `pmcp project remove` writes anything, it compares the policy it would
-  write with the `policy.json` that `pmcp.lock` pins. A guard (built-in, custom or external)
-  that is removed or gets a lower mode (`deny` > `graded` > `ask` > `warn` > `observe` > `off`),
-  a runtime removed from `targets`, or an ask fallback lowered from `deny` to `warn` makes the
-  command check for [the operator](project-configuration.md#the-operator) as
-  `[sessions.operator]` says; inside an agent session it exits 1 and names the changes. Run by the operator, it
-  prints one `guard weakened:` line per change. A first projection, and one over a
-  `policy.json` the lock does not match, is never weaker. Changed guard options and
-  `[hooks.failure]` are not compared. `pmcp project add` and `remove` change the asset before
-  the check.
+  walk up to the first directory that holds `.agents/pmcp-hooks/hook.mjs`, passing by a nested
+  `pmcp.toml` without one, so a package with its own `pmcp.toml` is judged by the bundle above
+  it. A directory on the way whose `pmcp.lock` lists `hook.mjs` while the file is gone stops
+  the walk: the Codex tool call is refused (exit 2), and other entries skip. With no bundle up
+  the tree the hook is skipped, as before. The hook reads `policy.json` against `pmcp.lock`
+  and never needs `pmcp.toml` at run time.
 
 ## `[hooks.checks.after_edit]` and `[hooks.checks.on_stop]`
 
