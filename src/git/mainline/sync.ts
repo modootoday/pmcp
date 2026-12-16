@@ -172,6 +172,10 @@ function syncOnce(options: MainlineSyncOptions): number {
       report.info(line);
     for (const line of initAddedSubmodules(ctx.root, head, target))
       report.info(line);
+    // A checkout an earlier sync left behind a pin this move did not change follows here too;
+    // otherwise only a sync with nothing to move would ever clear it.
+    for (const line of followLaggingPins(ctx.root, options.sharedSubmodules))
+      report.info(line);
   }
   if (options.umask !== undefined)
     reportModes(report, [

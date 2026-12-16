@@ -66,6 +66,31 @@ describe("a checkout left behind its pin by a move pmcp did not make", () => {
     );
   });
 
+  it("follows its pin when the main checkout moves on a commit that leaves the pin alone", () => {
+    const { origin, first, pin } = pinned();
+    sh(join(origin.main, "lib"), "checkout", "-q", "--detach", first);
+    const other = clone(origin, "other");
+    commit(other, "next.txt", "next\n", "advance mainline");
+    sh(other, "push", "-q", "origin", "HEAD:main");
+    const report = recorder();
+    const code = syncMainline({
+      ctx: detect(origin.main)!,
+      sync: {
+        installWhenChanged: [],
+        keepIdenticalFiles: true,
+        refuseWithUnlanded: true,
+      },
+      followSubmodules: true,
+      stateDir: join(origin.base, "state"),
+      report,
+    });
+    expect(code).toBe(0);
+    expect(headOf(join(origin.main, "lib"))).toBe(pin);
+    expect(report.lines).toContain(
+      `lib: behind its pin; moved to ${pin.slice(0, 10)}`,
+    );
+  });
+
   it("follows its pin in a linked worktree that is already current", () => {
     const { origin, first, pin } = pinned();
     const desk = join(origin.base, "desk");
