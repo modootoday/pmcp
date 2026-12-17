@@ -13,6 +13,18 @@ function createPlugins(react, tailwindPlugin) {
   return plugins;
 }
 
+// Vite 8 builds with Rolldown and Oxc and no longer installs esbuild.
+async function optionalEsbuild(viteRequire) {
+  let entry;
+  try {
+    entry = viteRequire.resolve("esbuild");
+  } catch (error) {
+    if (error?.code === "MODULE_NOT_FOUND") return null;
+    throw error;
+  }
+  return import(pathToFileURL(entry).href);
+}
+
 export async function verifyBuild({
   scratchRoot,
   sourceRoot,
@@ -27,14 +39,11 @@ export async function verifyBuild({
   const { default: react } = await import(
     pathToFileURL(require.resolve("@vitejs/plugin-react")).href
   );
-  const viteRequire = createRequire(require.resolve("vite"));
-  const esbuild = await import(
-    pathToFileURL(viteRequire.resolve("esbuild")).href
-  );
+  const esbuild = await optionalEsbuild(createRequire(require.resolve("vite")));
   const names = ["vite", "@vitejs/plugin-react", "react", "react-dom"];
   if (tailwind) names.push("tailwindcss", "@tailwindcss/vite");
   const packages = await packageVersions(require, names);
-  packages.esbuild = esbuild.version;
+  if (esbuild) packages.esbuild = esbuild.version;
   assert.equal(Number(packages.vite.split(".")[0]), major);
   const directory = await mkdtemp(join(dependencyRoot, `pmcp-vite${major}-`));
   const originalNodeEnv = process.env.NODE_ENV;
@@ -169,10 +178,12 @@ export async function verifyBuild({
           operation: () => server.close(),
         });
       }
-      cleanup.push({
-        name: "esbuild service shutdown",
-        operation: () => esbuild.stop(),
-      });
+      if (esbuild) {
+        cleanup.push({
+          name: "esbuild service shutdown",
+          operation: () => esbuild.stop(),
+        });
+      }
       cleanup.push({
         name: "temporary directory cleanup",
         operation: () => rm(directory, { recursive: true, force: true }),
