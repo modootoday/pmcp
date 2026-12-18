@@ -419,3 +419,15 @@ it("still leaves a submodule that is not shared when it has edits", () => {
   );
   expectHeld(report.lines, "it has uncommitted changes");
 });
+
+it("refuses to move main when REBASE_HEAD is present", () => {
+  const origin = remote();
+  const other = clone(origin, "rebase-other");
+  commit(other, "next.txt", "next\n", "next");
+  sh(other, "push", "-q", "origin", "HEAD:main");
+  const head = sh(origin.main, "rev-parse", "HEAD");
+  writeFileSync(join(origin.main, ".git", "REBASE_HEAD"), `${head}\n`);
+  const report = recorder();
+  expect(sync(origin, origin.main, settings("true"), false, report)).toBe(2);
+  expect(report.lines.join("\n")).toContain("REBASE_HEAD is present");
+});

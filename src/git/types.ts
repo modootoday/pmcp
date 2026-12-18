@@ -11,8 +11,8 @@ export interface WorktreesConfig {
   readonly aliasPattern: string;
   readonly bootstrap?: Argv;
   readonly linkFromMain: readonly string[];
-  // Which linked worktrees are desks: a glob relative to the main checkout, default <root>/*.
-  readonly desks: string;
+  // Which linked worktrees are desks: glob(s) relative to the main checkout, default <root>/*.
+  readonly desks: string | readonly string[];
 }
 
 export interface WorktreeSyncConfig {

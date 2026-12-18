@@ -124,6 +124,10 @@ describe("pmcp git sync in a desk", () => {
     expect(checkoutKind(detect(desk)!, read({ desks: "desks/*" }))).toBe(
       "scratch",
     );
+    const arksWs = worktree(origin, ".arks/ws/beta");
+    const multi = read({ desks: [".claude/worktrees/*", ".arks/ws/*"] });
+    expect(checkoutKind(detect(desk)!, multi)).toBe("desk");
+    expect(checkoutKind(detect(arksWs)!, multi)).toBe("desk");
     expect(checkoutKind(detect(desk)!, undefined)).toBe("scratch");
   });
 });
