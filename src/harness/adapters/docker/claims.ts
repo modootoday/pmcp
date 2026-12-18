@@ -26,7 +26,7 @@ export function resourceClaim(value: unknown, owner: string): DockerResource {
     )
   )
     throw new Error("invalid_container_configuration");
-  integer(record.memoryMb, "container_memory", 32, 1472);
+  integer(record.memoryMb, "container_memory", 32, 8128);
   integer(record.cpuQuota, "container_cpu", 1, 50000);
   if (record.managed !== undefined && record.managed !== true)
     throw new Error("invalid_container_custody");

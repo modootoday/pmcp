@@ -121,10 +121,10 @@ export function startupSettings(request: StartupRequest): StartupSettings {
           (typeof mem !== "number" ||
             !Number.isSafeInteger(mem) ||
             mem < 32 ||
-            mem > 1536)
+            mem > 8192)
         )
           return fail(
-            `presets.${request.preset}.workers[${idx}].memory_mb must be 32..1536`,
+            `presets.${request.preset}.workers[${idx}].memory_mb must be 32..8192`,
           );
         return {
           runtime: rt,
@@ -169,8 +169,8 @@ export function startupSettings(request: StartupRequest): StartupSettings {
   if (runtime === "auto") runtime = available[0] ?? "codex-cli";
   if (!Object.hasOwn(runtimeExecutables, runtime))
     fail("runtime must be a supported runtime ID");
-  const memoryMb = integer("memory_mb", 2048, 128, 4096);
-  const sessionMemoryMb = integer("session_memory_mb", 768, 32, 1536);
+  const memoryMb = integer("memory_mb", 2048, 128, 16384);
+  const sessionMemoryMb = integer("session_memory_mb", 768, 32, 8192);
   if (sessionMemoryMb > memoryMb)
     fail("session memory exceeds the group budget");
   const groupFile = string("group_file");

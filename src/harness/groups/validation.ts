@@ -30,7 +30,7 @@ export function validateState(value: unknown): State {
   if (group.profile === "native" && group.dockerPolicy !== undefined)
     throw new Error("docker_policy_requires_docker_profile");
   member(group.state, ["ready", "paused", "stopped"]);
-  integer(group.memoryMb, "memory_budget", 128, 4096);
+  integer(group.memoryMb, "memory_budget", 128, 16384);
   integer(group.maxActive, "max_active", 1, 5);
   if (group.env !== undefined) {
     try {

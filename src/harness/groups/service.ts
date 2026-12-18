@@ -67,7 +67,7 @@ export async function createGroup(
   const env = groupEnv(input.env ?? projectHarnessEnv(projectRoot));
   if (profile === "docker" && env.length > 0)
     throw new Error("env_requires_native_profile");
-  const memoryMb = integer(input.memoryMb ?? 2048, "memory_budget", 128, 4096);
+  const memoryMb = integer(input.memoryMb ?? 2048, "memory_budget", 128, 16384);
   const maxActive = integer(input.maxActive ?? 1, "max_active", 1, 5);
   const dockerPolicy =
     profile === "docker"
