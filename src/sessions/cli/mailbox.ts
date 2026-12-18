@@ -16,6 +16,8 @@ import {
   inboxKey,
   mailWorktree,
   normalizeSelector,
+  recipientOfRecord,
+  selectorsFor,
   sentBy,
 } from "../mailbox/select.js";
 import {
@@ -178,16 +180,61 @@ async function sent(
     : [];
   // send --json keeps its old shape: wake is the list of results, absent when nothing woke.
   const { wake: _stored, ...shown } = message;
+  const unmatched =
+    replyTo === undefined ? unmatchedInfo(store, message, to) : null;
   const lines = woken.map(
     (result) =>
       `wake ${result.session.slice(0, 8)} (${result.runtime}) via ${result.transport ?? "none"}: ${result.outcome}; ${result.detail}`,
   );
+  const noticeLines =
+    unmatched && unmatched.unmatchedSelectors.length > 0
+      ? unmatched.unmatchedSelectors.map((selector) =>
+          unmatched.knownLive.length > 0
+            ? `no live session holds ${selector}; it waits in the queue (known: ${unmatched.knownLive.join(", ")})`
+            : `no live session holds ${selector}; it waits in the queue`,
+        )
+      : [];
   print(
     context,
-    { ...shown, ...(wanted ? { wake: woken } : {}) },
-    [`sent ${message.id} to ${message.to.join(", ")}`, ...lines].join("\n"),
+    {
+      ...shown,
+      ...(wanted ? { wake: woken } : {}),
+      ...(unmatched && unmatched.unmatchedSelectors.length > 0
+        ? { unmatchedSelectors: unmatched.unmatchedSelectors }
+        : {}),
+    },
+    [
+      `sent ${message.id} to ${message.to.join(", ")}`,
+      ...lines,
+      ...noticeLines,
+    ].join("\n"),
   );
   return 0;
+}
+
+function unmatchedInfo(
+  store: SessionStore,
+  message: Message,
+  selectors: readonly string[],
+): { unmatchedSelectors: string[]; knownLive: string[] } {
+  const live = store.registry
+    .list()
+    .filter((entry) => entry.live)
+    .map((entry) => ({ entry, recipient: recipientOfRecord(entry) }))
+    .filter(({ recipient }) => !sentBy(message, recipient));
+  const unmatchedSelectors = selectors.filter(
+    (selector) =>
+      !live.some(
+        ({ recipient }) =>
+          selectorsFor({ ...message, to: [selector] }, recipient).length > 0,
+      ),
+  );
+  const knownLive = live.map(({ entry, recipient }) =>
+    recipient.alias
+      ? `alias:${recipient.alias}`
+      : `session:${entry.session.slice(0, 8)}`,
+  );
+  return { unmatchedSelectors, knownLive };
 }
 
 function rejectSpilledSelectors(

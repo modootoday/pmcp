@@ -516,4 +516,49 @@ describe("mail a recipient already read", () => {
     expect(existsSync(join(state, "messages"))).toBe(false);
     expect(root).toBeTruthy();
   });
+
+  it("warns immediately and populates unmatchedSelectors when no live session matches", async (t) => {
+    const { run, state } = project(t);
+    mkdirSync(join(state, "sessions"), { recursive: true });
+    writeFileSync(
+      join(state, "sessions", "live-orch-0001.json"),
+      JSON.stringify({
+        session: "live-orch-0001",
+        runtime: "claude",
+        alias: "orch",
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+    const plain = await run(
+      "sessions",
+      "send",
+      "--by",
+      "kit",
+      "--to",
+      "alias:closedalias",
+      "waiting",
+    );
+    expect(plain.code).toBe(0);
+    expect(plain.output).toContain(
+      "no live session holds alias:closedalias; it waits in the queue (known: alias:orch)",
+    );
+
+    const asJson = JSON.parse(
+      (
+        await run(
+          "sessions",
+          "send",
+          "--json",
+          "--by",
+          "kit",
+          "--to",
+          "alias:closedalias",
+          "waiting",
+        )
+      ).output,
+    ).data;
+    expect(asJson.unmatchedSelectors).toEqual(["alias:closedalias"]);
+  });
 });
