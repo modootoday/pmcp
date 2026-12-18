@@ -4,6 +4,19 @@ import { join, posix, resolve } from "node:path";
 import { gitText } from "../exec.js";
 import { isLink, RepoTree, type Entry } from "./objects.js";
 
+export class UnfetchedSubmoduleError extends Error {
+  constructor(
+    readonly path: string,
+    readonly sha: string,
+    readonly hint: string,
+  ) {
+    super(
+      `submodule ${path} pins ${sha}, which no local store has; fetch it (${hint}) for a narrower answer`,
+    );
+    this.name = "UnfetchedSubmoduleError";
+  }
+}
+
 interface Mount {
   readonly prefix: string;
   readonly repo: RepoTree;
@@ -90,8 +103,21 @@ export class HeadTree {
         failure = error instanceof Error ? error : new Error(String(error));
       }
     }
-    if (mount === null && failure !== undefined)
-      throw new Error(`submodule ${prefix.slice(0, -1)}: ${failure.message}`);
+    if (mount === null && failure !== undefined) {
+      const subPath = prefix.slice(0, -1);
+      if (
+        /not a tree object|not a valid object name|bad object/iu.test(
+          failure.message,
+        )
+      ) {
+        throw new UnfetchedSubmoduleError(
+          subPath,
+          commit,
+          `git -C ${subPath} fetch origin ${commit}`,
+        );
+      }
+      throw new Error(`submodule ${subPath}: ${failure.message}`);
+    }
     this.mounts.set(prefix, mount);
     return mount;
   }

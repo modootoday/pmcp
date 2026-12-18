@@ -7,7 +7,7 @@ import { Ui } from "../../src/cli/ui.js";
 import { dispatch } from "../../src/commands/index.js";
 import { validatePublished as validate } from "../cli-surface/json-schema.js";
 import { workspace } from "./affected-fixture.js";
-import { isolateGit } from "./fixture.js";
+import { isolateGit, sh } from "./fixture.js";
 
 beforeAll(isolateGit);
 
@@ -131,4 +131,68 @@ it("exits 2 on an unknown [git.affected] key or a missing --base", async () => {
       env: process.env,
     }),
   ).toBe(2);
+});
+
+it("names an unfetched submodule pin, its sha and the fetch fix", async () => {
+  const ws = workspace();
+  ws.write(
+    "package.json",
+    JSON.stringify({
+      name: "root",
+      workspaces: ["packages/*", "tools/*", "vendor/*"],
+    }) + "\n",
+  );
+  const subSrc = mkdtempSync(join(tmpdir(), "pmcp-affected-sub-"));
+  sh(subSrc, "init", "-q", "-b", "main");
+  writeFileSync(
+    join(subSrc, "package.json"),
+    JSON.stringify({ name: "sublib" }) + "\n",
+  );
+  sh(subSrc, "add", "package.json");
+  sh(subSrc, "commit", "-q", "-m", "sub v1");
+  sh(ws.root, "submodule", "add", "-q", subSrc, "vendor/lib");
+  ws.commit("add vendor/lib");
+
+  // Advance upstream submodule to a commit missing from the local submodule store.
+  writeFileSync(join(subSrc, "index.ts"), "export const v = 2;\n");
+  sh(subSrc, "add", "index.ts");
+  sh(subSrc, "commit", "-q", "-m", "sub v2");
+  const unfetchedSha = sh(subSrc, "rev-parse", "HEAD");
+  sh(
+    ws.root,
+    "update-index",
+    "--cacheinfo",
+    `160000,${unfetchedSha},vendor/lib`,
+  );
+  sh(ws.root, "commit", "-q", "-m", "pin unfetched submodule commit");
+
+  const path = scratchConfig("[git.affected]\n");
+  const plain = capture();
+  expect(
+    await dispatch(["git", "affected", "--base", "HEAD~1", "--config", path], {
+      cwd: ws.root,
+      ui: plain.ui,
+      env: process.env,
+    }),
+  ).toBe(0);
+  expect(plain.out.join("")).toBe("ALL\n");
+  expect(plain.err.join("")).toContain(
+    `ALL: submodule vendor/lib pins ${unfetchedSha}, which no local store has; fetch it (git -C vendor/lib fetch origin ${unfetchedSha}) for a narrower answer`,
+  );
+
+  const jsonIo = capture();
+  expect(
+    await dispatch(
+      ["git", "affected", "--base", "HEAD~1", "--json", "--config", path],
+      { cwd: ws.root, ui: jsonIo.ui, env: process.env },
+    ),
+  ).toBe(0);
+  const parsed = JSON.parse(jsonIo.out.join("")).data;
+  expect(parsed.selected).toBe("ALL");
+  expect(parsed.unfetchedSubmodule).toEqual({
+    path: "vendor/lib",
+    sha: unfetchedSha,
+    hint: `git -C vendor/lib fetch origin ${unfetchedSha}`,
+  });
+  expect(validate("git-affected", parsed)).toEqual([]);
 });

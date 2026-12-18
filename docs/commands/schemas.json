@@ -1637,6 +1637,16 @@
         "reason": { "type": "string" },
         "base": { "type": "string" },
         "head": { "type": "string" },
+        "unfetchedSubmodule": {
+          "type": "object",
+          "required": ["path", "sha", "hint"],
+          "properties": {
+            "path": { "type": "string" },
+            "sha": { "type": "string" },
+            "hint": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
         "changed": { "type": "array", "items": { "type": "string" } },
         "members": { "type": "array", "items": { "type": "string" } },
         "unmapped": { "type": "array", "items": { "type": "string" } },
