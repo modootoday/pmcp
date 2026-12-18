@@ -37,13 +37,41 @@ export function inferSession(
     (record) => record.live && record.pid !== undefined,
   );
   for (const pid of chain) {
-    const record = live.find((entry) => entry.pid === pid);
-    if (record)
+    const matches = live.filter((entry) => entry.pid === pid);
+    if (matches.length === 1) {
+      const record = matches[0]!;
       return {
         session: record.session,
         ...(record.runtime ? { runtime: record.runtime } : {}),
         via: "process",
       };
+    }
+    if (matches.length > 1) {
+      // Shared-PID runtimes (e.g. agy) rely on their session env var before falling back by freshness.
+      for (const [, name] of SESSION_VARIABLES) {
+        const value = env[name];
+        const exact = value
+          ? matches.find((entry) => entry.session === value)
+          : undefined;
+        if (exact) {
+          return {
+            session: exact.session,
+            ...(exact.runtime ? { runtime: exact.runtime } : {}),
+            via: "environment",
+          };
+        }
+      }
+      const newest = [...matches].sort((a, b) => {
+        const ta = Date.parse(a.updatedAt ?? "");
+        const tb = Date.parse(b.updatedAt ?? "");
+        return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+      })[0]!;
+      return {
+        session: newest.session,
+        ...(newest.runtime ? { runtime: newest.runtime } : {}),
+        via: "process",
+      };
+    }
   }
   for (const [runtime, name] of SESSION_VARIABLES) {
     const value = env[name];

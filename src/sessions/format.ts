@@ -108,7 +108,12 @@ export function recordLive(
   pidAlive: boolean,
   staleMs = STALE_MS,
 ): boolean {
-  if (record.pid !== undefined) return pidAlive;
   const beat = Date.parse(record.updatedAt ?? "");
-  return Number.isFinite(beat) && now - beat < staleMs;
+  const fresh = Number.isFinite(beat) && now - beat < staleMs;
+  // Antigravity hosts multiple conversations under one PID with no session_end hook.
+  if (record.runtime === "antigravity") {
+    return (record.pid === undefined || pidAlive) && fresh;
+  }
+  if (record.pid !== undefined) return pidAlive;
+  return fresh;
 }
