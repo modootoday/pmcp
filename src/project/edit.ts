@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { kindOf, type SkillEntry } from "../catalog.js";
 import { renderFrontmatter, splitFrontmatter } from "./frontmatter.js";
@@ -111,8 +111,9 @@ export function addEntry(root: string, entry: SkillEntry): Added {
 }
 
 export function withoutTables(toml: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const own = new RegExp(
-    `^\\[(skills\\.${name}|agents\\.${name}(\\.[a-z]+)?)\\]\\s*$`,
+    `^\\[(skills\\.${escaped}|agents\\.${escaped}(\\.[a-z]+)?)\\]\\s*$`,
     "u",
   );
   const out: string[] = [];
@@ -125,11 +126,30 @@ export function withoutTables(toml: string, name: string): string {
 }
 
 export function removeAsset(root: string, name: string): string[] {
+  if (
+    !name ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\")
+  ) {
+    throw new ProjectError(
+      `no skill or agent named ${JSON.stringify(name)} in .agents/`,
+    );
+  }
   const removed: string[] = [];
-  for (const rel of [`.agents/skills/${name}`, `.agents/agents/${name}`]) {
-    if (!existsSync(join(root, rel))) continue;
-    rmSync(join(root, rel), { recursive: true, force: true });
-    removed.push(rel);
+  for (const kindDir of [".agents/skills", ".agents/agents"]) {
+    const base = resolve(root, kindDir);
+    const target = resolve(base, name);
+    // Guard against container deletion when a caller passes relative segments directly.
+    if (dirname(target) !== base) {
+      throw new ProjectError(
+        `no skill or agent named ${JSON.stringify(name)} in .agents/`,
+      );
+    }
+    if (!existsSync(target)) continue;
+    rmSync(target, { recursive: true, force: true });
+    removed.push(`${kindDir}/${name}`);
   }
   if (removed.length === 0)
     throw new ProjectError(`no skill or agent named ${name} in .agents/`);

@@ -15,6 +15,8 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, type TestContext } from "vitest";
 
 import type { SkillEntry } from "../src/catalog.js";
+import { Ui } from "../src/cli/ui.js";
+import { dispatch } from "../src/commands/index.js";
 import { readConfig } from "../src/config.js";
 import { project } from "../src/project/apply.js";
 import { doctor, type RunResult, type Runner } from "../src/project/doctor.js";
@@ -547,6 +549,38 @@ describe("add and remove", () => {
       '[skills.plan]\ninvocation = "user"\n\n[skills.plant]\ninvocation = "user"\n\n[agents.plan.claude]\ntools = "Read"\n';
     expect(withoutTables(toml, "plan")).toBe(
       '[skills.plant]\ninvocation = "user"\n',
+    );
+    expect(withoutTables(toml, ".*")).toBe(toml);
+  });
+
+  it("refuses empty or dot names in remove without deleting containers", async (t) => {
+    const root = repo(t);
+    run(root);
+    for (const bad of ["", " ", ".", "..", "a/b"]) {
+      expect(() => removeAsset(root, bad)).toThrow(ProjectError);
+    }
+    expect(existsSync(join(root, ".agents/skills/plan/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, ".agents/agents/reviewer/agent.md"))).toBe(
+      true,
+    );
+
+    for (const bad of ["", ".", ".."]) {
+      let err = "";
+      const ui = new Ui({
+        stdout: { write: () => {} },
+        stderr: { write: (s: string) => void (err += s) },
+      });
+      const code = await dispatch(["project", "remove", bad], {
+        cwd: root,
+        env: process.env,
+        ui,
+      });
+      expect(code).toBe(2);
+      expect(err).toContain("needs a skill or agent name");
+    }
+    expect(existsSync(join(root, ".agents/skills/plan/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, ".agents/agents/reviewer/agent.md"))).toBe(
+      true,
     );
   });
 });
