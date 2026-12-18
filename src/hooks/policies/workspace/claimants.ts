@@ -1,16 +1,31 @@
 import type { SessionStore } from "../../../sessions/types.js";
 
+export interface ClaimantsOptions {
+  readonly lane?: string;
+  readonly laneScoped?: boolean;
+}
+
 export function claimants(
   store: SessionStore,
   session: string,
   root: string,
+  options?: ClaimantsOptions,
 ): string[] {
+  const ownLane = options?.lane?.trim();
+  const scoped = options?.laneScoped === true && !!ownLane;
   return store.registry
     .list()
-    .filter(
-      (record) =>
-        record.live && record.session !== session && record.worktree === root,
-    )
+    .filter((record) => {
+      if (
+        !record.live ||
+        record.session === session ||
+        record.worktree !== root
+      )
+        return false;
+      // Only exempt other live sessions explicitly pinned to a different virtual lane.
+      if (scoped && record.lane && record.lane !== ownLane) return false;
+      return true;
+    })
     .map((record) => record.alias || record.session.slice(0, 8));
 }
 

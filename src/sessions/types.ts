@@ -16,6 +16,7 @@ export interface SessionRecord {
   readonly cwd?: string;
   readonly worktree?: string;
   readonly branch?: string;
+  readonly lane?: string;
   readonly status?: "idle" | "working" | "waiting";
   readonly waiting?: string;
   readonly source?: string;
