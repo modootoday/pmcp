@@ -147,6 +147,8 @@ pub fn check_kinetic_switch(cmd: &str) -> RawFinding {
                 matches!(args.first().map(String::as_str), Some("enable" | "disable"))
             }
             Some(("init" | "init-db", args)) => args.iter().any(|a| a == "--kinetic"),
+            Some(("ws" | "workspace", args)) => args.first().map(String::as_str) == Some("spawn"),
+            Some(("sandbox", args)) => args.first().map(String::as_str) == Some("fork"),
             _ => false,
         };
         if switches {
