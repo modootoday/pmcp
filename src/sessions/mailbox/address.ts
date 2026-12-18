@@ -1,6 +1,6 @@
 import type { SessionRecord } from "../types.js";
 
-const SHORT_ID = /^[0-9a-z][0-9a-z_-]{7,}$/iu;
+export const SHORT_ID = /^[0-9a-z][0-9a-z_-]{7,}$/iu;
 
 export class AddressError extends Error {}
 

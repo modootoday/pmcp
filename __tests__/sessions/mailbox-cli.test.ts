@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -476,5 +477,43 @@ describe("mail a recipient already read", () => {
       by: RECIPIENT,
       session: RECIPIENT,
     });
+  });
+
+  it("rejects recipient tokens spilled after a single --to flag without sending", async (t) => {
+    const { root, run, state } = project(t);
+    mkdirSync(join(state, "sessions"), { recursive: true });
+    writeFileSync(
+      join(state, "sessions", "01aaaaaa-codex-0001.json"),
+      JSON.stringify({
+        session: "01aaaaaa-codex-0001",
+        runtime: "codex",
+        alias: "orch",
+        pid: process.pid,
+        startedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }),
+    );
+    const badExplicit = await run(
+      "sessions",
+      "send",
+      "--to",
+      "session:01aaaaaa-codex-0001",
+      "alias:other",
+      "hello",
+    );
+    expect(badExplicit.code).toBe(2);
+    expect(badExplicit.output).toContain("repeat --to before each recipient");
+
+    const badBare = await run(
+      "sessions",
+      "send",
+      "--to",
+      "alias:kit",
+      "orch",
+      "hello",
+    );
+    expect(badBare.code).toBe(2);
+    expect(existsSync(join(state, "messages"))).toBe(false);
+    expect(root).toBeTruthy();
   });
 });
