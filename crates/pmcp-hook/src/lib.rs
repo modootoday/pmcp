@@ -351,6 +351,11 @@ mod tests {
         );
         assert_eq!(eval("claude", "arks add src/one.rs").verdict, "allow");
         assert_eq!(eval("claude", "arks kinetic enable").verdict, "deny");
+        assert_eq!(eval("claude", "arks ws spawn alpha").verdict, "deny");
+        assert_eq!(eval("claude", "arks workspace spawn alpha").verdict, "deny");
+        assert_eq!(eval("claude", "arks sandbox fork --cow").verdict, "deny");
+        assert_eq!(eval("claude", "arks ws list").verdict, "allow");
+        assert_eq!(eval("claude", "arks sandbox list").verdict, "allow");
         assert_eq!(eval("claude", "arks kinetic status").verdict, "allow");
     }
 }
