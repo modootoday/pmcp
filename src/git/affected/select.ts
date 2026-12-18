@@ -8,7 +8,7 @@ import { withConsumers } from "./graph.js";
 import { bunLockfile } from "./lockfile/bun.js";
 import type { LockfileDelta, RootDependencyHit } from "./lockfile/types.js";
 import { workspaceMembers, type Member } from "./members.js";
-import { HeadTree } from "./tree.js";
+import { HeadTree, UnfetchedSubmoduleError } from "./tree.js";
 
 export interface Selection {
   readonly all: boolean;
@@ -16,6 +16,12 @@ export interface Selection {
   readonly reason?: string;
   readonly base?: string;
   readonly head?: string;
+  // Present when git affected widened to ALL because a pinned submodule commit is missing locally.
+  readonly unfetchedSubmodule?: {
+    readonly path: string;
+    readonly sha: string;
+    readonly hint: string;
+  };
   // Members the delta touches, lockfile consumers included: what tests run.
   readonly changed: readonly string[];
   // changed plus their consumers when [git.affected] consumers is on: what typechecks.
@@ -129,12 +135,26 @@ export function selectAffected(
   const hit = changes.find((change) => shared(change.path));
   if (hit) return ALL(`shared input ${hit.path} changed`, at);
   const read = membersOf(root, head);
+  if (read instanceof UnfetchedSubmoduleError)
+    return ALL(read.message, {
+      ...at,
+      unfetchedSubmodule: { path: read.path, sha: read.sha, hint: read.hint },
+    });
   if (read instanceof Error)
     return ALL(`members unreadable: ${read.message}`, at);
   // A submodule is listed when first needed, so its failure can come from any later step.
   try {
     return mapChanges(root, config, delta, read, testsOnly);
   } catch (error) {
+    if (error instanceof UnfetchedSubmoduleError)
+      return ALL(error.message, {
+        ...at,
+        unfetchedSubmodule: {
+          path: error.path,
+          sha: error.sha,
+          hint: error.hint,
+        },
+      });
     const reason = error instanceof Error ? error.message : String(error);
     return ALL(`head unreadable: ${reason}`, at);
   }
@@ -162,8 +182,18 @@ function mapChanges(
   const regrouped = lock.workspaces
     ? memberSetChange(root, base, dirs)
     : { added: [], removed: [] };
-  if ("error" in regrouped)
-    return ALL(`members at ${base} unreadable: ${regrouped.error}`, at);
+  if ("error" in regrouped) {
+    if (regrouped.error instanceof UnfetchedSubmoduleError)
+      return ALL(regrouped.error.message, {
+        ...at,
+        unfetchedSubmodule: {
+          path: regrouped.error.path,
+          sha: regrouped.error.sha,
+          hint: regrouped.error.hint,
+        },
+      });
+    return ALL(`members at ${base} unreadable: ${regrouped.error.message}`, at);
+  }
   regrouped.added.forEach((dir) => changed.add(dir));
   const moved = regrouped.added.length + regrouped.removed.length > 0;
   if (moved) for (const dir of config.onMemberChange) changed.add(dir);
@@ -244,15 +274,16 @@ function memberSetChange(
   root: string,
   base: string,
   dirs: ReadonlySet<string>,
-):
-  { added: readonly string[]; removed: readonly string[] } | { error: string } {
+): { added: readonly string[]; removed: readonly string[] } | { error: Error } {
   let before: Set<string>;
   try {
     before = new Set(
       workspaceMembers(HeadTree.open(root, base)).map((member) => member.dir),
     );
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return {
+      error: error instanceof Error ? error : new Error(String(error)),
+    };
   }
   return {
     added: [...dirs].filter((dir) => !before.has(dir)).sort(),
