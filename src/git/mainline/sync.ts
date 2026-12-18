@@ -38,6 +38,7 @@ export interface MainlineSyncOptions {
 const IN_PROGRESS = [
   "index.lock",
   "MERGE_HEAD",
+  "REBASE_HEAD",
   "rebase-merge",
   "rebase-apply",
   "CHERRY_PICK_HEAD",

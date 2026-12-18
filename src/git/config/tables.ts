@@ -38,8 +38,30 @@ export function worktrees(path: string, source: Table): WorktreesConfig {
     aliasPattern: pattern,
     bootstrap: read.argv("bootstrap"),
     linkFromMain: read.list("link_from_main"),
-    desks: read.string("desks") ?? `${trimTrailingSlashes(root)}/*`,
+    desks: readDesks(path, source["desks"], root),
   };
+}
+
+function readDesks(
+  path: string,
+  value: unknown,
+  root: string,
+): string | readonly string[] {
+  if (value === undefined) return `${trimTrailingSlashes(root)}/*`;
+  if (typeof value === "string" && value.trim()) return value;
+  if (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(
+      (v): v is string => typeof v === "string" && v.trim().length > 0,
+    )
+  ) {
+    return value;
+  }
+  throw new ConfigError(
+    path,
+    "[git.worktrees] desks must be a non-empty string or list of non-empty strings",
+  );
 }
 
 function trimTrailingSlashes(value: string): string {

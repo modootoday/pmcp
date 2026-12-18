@@ -244,3 +244,26 @@ it("drops ahead commits that landed as copies and moves to the upstream", () => 
   );
   expect(existsSync(join(ctx.root, "own.txt"))).toBe(true);
 });
+
+it("creates parent directories when link_from_main names nested paths", () => {
+  const origin = remote();
+  mkdirSync(join(origin.main, ".arks"), { recursive: true });
+  writeFileSync(
+    join(origin.main, ".arks", "policy.toml"),
+    '[trunk]\nbranch = "main"\n',
+  );
+  const main = detect(origin.main)!;
+  const cfg: WorktreesConfig = {
+    ...config(join(origin.base, "boot-nested")),
+    linkFromMain: [".arks/policy.toml"],
+  };
+  const created = createWorktree({
+    ctx: main,
+    config: cfg,
+    alias: "nested-link",
+    report: recorder(),
+  });
+  expect(
+    lstatSync(join(created.path, ".arks", "policy.toml")).isSymbolicLink(),
+  ).toBe(true);
+});

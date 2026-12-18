@@ -25,7 +25,12 @@ export function checkoutKind(
   if (!ctx.linked) return "shared";
   if (worktrees === undefined) return "scratch";
   const path = relative(ctx.mainRoot, ctx.root).split("\\").join("/");
-  return globPattern(worktrees.desks, false).test(path) ? "desk" : "scratch";
+  const patterns = Array.isArray(worktrees.desks)
+    ? worktrees.desks
+    : [worktrees.desks];
+  return patterns.some((pattern) => globPattern(pattern, false).test(path))
+    ? "desk"
+    : "scratch";
 }
 
 export interface DeskSyncOptions {
