@@ -60,4 +60,31 @@ describe("the session a CLI command runs inside", () => {
     const stale = { ...record("old-0001", 300, "codex"), live: false };
     expect(inferSession({}, [stale], [300])).toEqual({});
   });
+
+  it("disambiguates shared-PID records by session env then newest updatedAt", () => {
+    const older: LiveRecord = {
+      ...record("agy-old-0001", 300, "antigravity"),
+      updatedAt: "2026-12-18T00:00:00Z",
+    };
+    const newer: LiveRecord = {
+      ...record("agy-new-0002", 300, "antigravity"),
+      updatedAt: "2026-12-18T01:00:00Z",
+    };
+    expect(
+      inferSession(
+        { ANTIGRAVITY_CONVERSATION_ID: "agy-old-0001" },
+        [older, newer],
+        [300],
+      ),
+    ).toEqual({
+      session: "agy-old-0001",
+      runtime: "antigravity",
+      via: "environment",
+    });
+    expect(inferSession({}, [older, newer], [300])).toEqual({
+      session: "agy-new-0002",
+      runtime: "antigravity",
+      via: "process",
+    });
+  });
 });

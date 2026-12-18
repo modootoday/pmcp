@@ -138,4 +138,27 @@ describe("antigravity sessions.registry and owners support", () => {
     expect(stopDecision.context?.join("\n")).toContain("billing-team");
     expect(store.registry.get("conv-agy-1")?.status).toBe("idle");
   });
+
+  it("expires and sweeps stale antigravity records even while shared PID is alive", () => {
+    const stateDir = tempDir();
+    const store = createFilesStore(stateDir, { staleMs: 60_000 });
+    store.registry.upsert("conv-agy-stale", {
+      runtime: "antigravity",
+      pid: process.pid,
+      status: "idle",
+    });
+    const now = Date.now();
+    expect(
+      store.registry
+        .list(now + 10_000)
+        .find((r) => r.session === "conv-agy-stale")?.live,
+    ).toBe(true);
+    expect(
+      store.registry
+        .list(now + 120_000)
+        .find((r) => r.session === "conv-agy-stale")?.live,
+    ).toBe(false);
+    expect(store.registry.sweep(now + 120_000)).toBe(1);
+    expect(store.registry.get("conv-agy-stale")).toBeNull();
+  });
 });
