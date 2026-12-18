@@ -56,6 +56,10 @@ async function route(
     throw new ArgumentError(`${verb} needs a name`);
   }
   if (verb === "add") return apply.addAndProject(context, name);
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === "." || trimmed === "..") {
+    throw new ArgumentError(`${verb} needs a skill or agent name`);
+  }
   return apply.removeAndProject(context, name);
 }
 
