@@ -17,6 +17,7 @@ export interface SharedCheckoutOptions {
   readonly trackEdits: boolean;
   readonly warnClaimants: boolean;
   readonly denyForeignClaimants: boolean;
+  readonly laneScoped: boolean;
 }
 
 type Context = PolicyContext<SharedCheckoutOptions>;
@@ -86,10 +87,15 @@ function onEdit(input: HookInput, ctx: Context): Decision {
   const checkout = target ? checkoutOf(dirname(target)) : null;
   if (!target || !checkout) return pass;
   const lines: string[] = [];
+  const record = ctx.store.registry.get(input.session.id);
+  const lane = record?.lane ?? process.env["ARKS_LANE"]?.trim();
   const checkClaimants =
     ctx.options.warnClaimants || ctx.options.denyForeignClaimants;
   const others = checkClaimants
-    ? claimants(ctx.store, input.session.id, checkout.root)
+    ? claimants(ctx.store, input.session.id, checkout.root, {
+        ...(lane ? { lane } : {}),
+        laneScoped: ctx.options.laneScoped,
+      })
     : [];
   if (
     others.length > 0 &&
@@ -105,7 +111,6 @@ function onEdit(input: HookInput, ctx: Context): Decision {
     lines.push(claimantNotice(checkout.root, others));
   if (!ctx.options.trackEdits || !shared(checkout))
     return lines.length > 0 ? { context: lines } : pass;
-  const record = ctx.store.registry.get(input.session.id);
   ctx.store.registry.upsert(input.session.id, {
     sharedRoot: checkout.root,
     sharedTouched: addTouched(
@@ -136,12 +141,14 @@ export const sharedCheckout: Policy<SharedCheckoutOptions> = {
       "track_edits",
       "warn_claimants",
       "deny_foreign_claimants",
+      "lane_scoped",
     ]);
     return {
       warnOnSession: flag(raw, "warn_on_session"),
       trackEdits: flag(raw, "track_edits"),
       warnClaimants: flag(raw, "warn_claimants"),
       denyForeignClaimants: flag(raw, "deny_foreign_claimants", false),
+      laneScoped: flag(raw, "lane_scoped", false),
     };
   },
   evaluate(input, ctx): Decision {

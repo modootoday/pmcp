@@ -152,5 +152,68 @@ describe.each(["claude", "codex"] as const)(
       );
       expect(out.verdict).toBeUndefined();
     });
+
+    it("enforces lane_scoped claimants only when enabled across disjoint lanes", async (t) => {
+      const { desk } = workspace(t);
+      const store = scratchStore();
+      store.registry.upsert("other-lane-b", {
+        cwd: desk,
+        alias: "beta",
+        lane: "lane-b",
+        pid: process.pid,
+      });
+
+      const unScopedPolicy = compiled([
+        guard("sessions.registry", "warn"),
+        guard("git.shared_checkout", "deny", {
+          deny_foreign_claimants: true,
+          lane_scoped: false,
+        }),
+      ]);
+      const scopedPolicy = compiled([
+        guard("sessions.registry", "warn"),
+        guard("git.shared_checkout", "deny", {
+          deny_foreign_claimants: true,
+          lane_scoped: true,
+        }),
+      ]);
+
+      const prevLane = process.env["ARKS_LANE"];
+      process.env["ARKS_LANE"] = "lane-a";
+      try {
+        const deniedUnscoped = await decide(
+          edit(runtime, desk, join(desk, "a.ts")),
+          unScopedPolicy,
+          { store },
+        );
+        expect(deniedUnscoped.verdict).toBe("deny");
+
+        const allowedDisjoint = await decide(
+          edit(runtime, desk, join(desk, "a.ts")),
+          scopedPolicy,
+          { store },
+        );
+        expect(allowedDisjoint.verdict).toBeUndefined();
+
+        // Same lane or unlaned foreign session must still fail closed.
+        store.registry.upsert("same-lane-a", {
+          cwd: desk,
+          alias: "same",
+          lane: "lane-a",
+          pid: process.pid,
+        });
+        const deniedSameLane = await decide(
+          edit(runtime, desk, join(desk, "a.ts")),
+          scopedPolicy,
+          { store },
+        );
+        expect(deniedSameLane.verdict).toBe("deny");
+        expect(deniedSameLane.reason).toContain("same");
+        expect(deniedSameLane.reason).not.toContain("beta");
+      } finally {
+        if (prevLane === undefined) delete process.env["ARKS_LANE"];
+        else process.env["ARKS_LANE"] = prevLane;
+      }
+    });
   },
 );

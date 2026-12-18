@@ -101,6 +101,8 @@ export const registry: Policy<object> = {
     const mode = input.session.permissionMode
       ? { permissionMode: input.session.permissionMode }
       : {};
+    const rawLane = process.env["ARKS_LANE"]?.trim();
+    const lane = rawLane ? { lane: rawLane } : {};
     const record = ctx.store.registry.upsert(session, {
       ...fields(input),
       ...runtimeField,
@@ -108,6 +110,7 @@ export const registry: Policy<object> = {
       ...policy,
       ...wake,
       ...mode,
+      ...lane,
       ...clearStalePty,
       ...hosted,
     });
