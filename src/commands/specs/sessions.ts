@@ -80,7 +80,7 @@ export const sessionsSpec: CommandSpec = {
       name: "send",
       describe: "Send a message to sessions",
       usage:
-        "pmcp sessions send --to <selector>... [--subject <s>] [--ttl <minutes>] [--once] [--wake | --no-wake] [--reply-to <id>] <body|->",
+        "pmcp sessions send --to <selector> [--to <selector>...] [--subject <s>] [--ttl <minutes>] [--once] [--wake | --no-wake] [--reply-to <id>] <body|->",
       options: [
         "to",
         "subject",

@@ -18,7 +18,11 @@ import {
   normalizeSelector,
   sentBy,
 } from "../mailbox/select.js";
-import { AddressError, resolveSessionIds } from "../mailbox/address.js";
+import {
+  AddressError,
+  resolveSessionIds,
+  SHORT_ID,
+} from "../mailbox/address.js";
 import { wakeWanted } from "../mailbox/wake-default.js";
 import { isOperator } from "../operator-cli.js";
 import { pmcpCommand } from "../projector-cli.js";
@@ -186,6 +190,35 @@ async function sent(
   return 0;
 }
 
+function rejectSpilledSelectors(
+  context: CommandContext,
+  store: SessionStore,
+): void {
+  const words = context.args.positional.slice(1);
+  if (words.length < 2) return;
+  const records = store.registry.list();
+  const aliases = new Set(
+    records.flatMap((record) =>
+      [record.alias, deskAlias(record.worktree)].filter(
+        (v): v is string => !!v,
+      ),
+    ),
+  );
+  for (const token of words.slice(0, -1)) {
+    const isExplicit =
+      token === "all" ||
+      /^(?:session|alias|role|worktree|desk):.+$/u.test(token);
+    const isSessionPrefix =
+      SHORT_ID.test(token) &&
+      records.some((record) => record.session.startsWith(token));
+    if (isExplicit || isSessionPrefix || aliases.has(token)) {
+      throw new ArgumentError(
+        `repeat --to before each recipient; unexpected recipient ${JSON.stringify(token)} in message body`,
+      );
+    }
+  }
+}
+
 export function send(context: CommandContext): Promise<number> {
   const store = mailboxOf(context);
   const to = addressed(many(context.args, "to"), store).map((selector) =>
@@ -193,6 +226,7 @@ export function send(context: CommandContext): Promise<number> {
   );
   if (to.length === 0)
     throw new ArgumentError("pmcp sessions send needs --to <selector>");
+  rejectSpilledSelectors(context, store);
   return sent(context, store, to, 1, one(context.args, "reply-to"));
 }
 
