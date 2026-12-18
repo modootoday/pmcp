@@ -78,12 +78,12 @@ fn enters_own_worktree(runtime: &str) -> bool {
 }
 
 fn takes_model(runtime: &str) -> bool {
-    matches!(runtime, "claude" | "codex" | "gemini")
+    matches!(runtime, "claude" | "codex" | "gemini" | "agy")
 }
 
 // A first prompt is passed as an argument at launch; nothing is ever typed into the session.
 fn takes_first_prompt(runtime: &str) -> bool {
-    matches!(runtime, "claude" | "codex")
+    matches!(runtime, "claude" | "codex" | "agy")
 }
 
 fn runtime_argv(spec: &SpawnSpec, shell: &str) -> Vec<String> {
@@ -105,7 +105,11 @@ fn runtime_argv(spec: &SpawnSpec, shell: &str) -> Vec<String> {
         argv.push("--no-alt-screen".to_string());
     }
     if let Some(task) = &spec.init_task {
-        argv.push(task.clone());
+        if spec.runtime == "agy" {
+            argv.extend(["--prompt-interactive".to_string(), task.clone()]);
+        } else {
+            argv.push(task.clone());
+        }
     }
     argv
 }
@@ -294,7 +298,18 @@ mod tests {
         s.init_task = Some("read the plan".into());
         assert_eq!(planned(&s).unwrap().argv.last().unwrap(), "read the plan");
         s.runtime = "agy".into();
-        assert!(planned(&s).is_err());
+        s.model = Some("fast".into());
+        assert_eq!(
+            planned(&s).unwrap().argv,
+            [
+                "agy",
+                "--model",
+                "fast",
+                "--prompt-interactive",
+                "read the plan"
+            ]
+        );
+        s.model = None;
         s.runtime = "shell".into();
         assert!(planned(&s).is_err());
     }
@@ -324,9 +339,11 @@ mod tests {
 
     #[test]
     fn a_model_is_refused_for_a_runtime_with_no_model_flag_and_for_odd_characters() {
-        let mut s = spec("agy", Isolation::Scratch);
+        let mut s = spec("shell", Isolation::Scratch);
         s.model = Some("fast".into());
         assert!(planned(&s).is_err());
+        s.runtime = "agy".into();
+        assert_eq!(planned(&s).unwrap().argv, ["agy", "--model", "fast"]);
         s.runtime = "codex".into();
         assert_eq!(
             planned(&s).unwrap().argv,
