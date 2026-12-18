@@ -108,6 +108,27 @@ function editFields(
       : { edit: { path, content } };
   }
   if (name === "edit_file") {
+    // agy edit_file sends either multi-chunk Edits or top-level Target/Replacement.
+    if (Array.isArray(args["Edits"])) {
+      const items = (args["Edits"] as unknown[]).map((rawItem) => {
+        const item = object(rawItem);
+        const old = text(item["Target"]);
+        const next = text(item["Replacement"]);
+        if (old === undefined || next === undefined) return null;
+        return { old, new: next, all: item["AllowMultiple"] ?? true };
+      });
+      if (items.length === 0 || items.some((entry) => !entry)) return {};
+      return {
+        edit: {
+          path,
+          replacements: items.map((entry) => ({
+            old: entry!.old,
+            new: entry!.new,
+            all: entry!.all === true,
+          })),
+        },
+      };
+    }
     // agy 1.5.18 edit_file replaces every occurrence of Target when it appears multiple times.
     const old = text(args["Target"]);
     const next = text(args["Replacement"]);

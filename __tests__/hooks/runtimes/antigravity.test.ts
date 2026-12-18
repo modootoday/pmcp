@@ -102,6 +102,25 @@ describe("antigravity adapter on recorded 1.3.3 payloads", () => {
       replacements: [{ old: "old", new: "new", all: true }],
     });
 
+    const multiEdited = agy.normalize(
+      "PreToolUse",
+      call("edit_file", {
+        Path: `${root}/a.md`,
+        Edits: [
+          { Target: "old1", Replacement: "new1" },
+          { Target: "old2", Replacement: "new2", AllowMultiple: false },
+        ],
+      }).payload,
+      root,
+    )!;
+    expect(multiEdited.tool?.edit).toEqual({
+      path: `${root}/a.md`,
+      replacements: [
+        { old: "old1", new: "new1", all: true },
+        { old: "old2", new: "new2", all: false },
+      ],
+    });
+
     const replaced = agy.normalize(
       "PreToolUse",
       call("replace_file_content", {
