@@ -45,7 +45,7 @@ export async function start(
   const records = connection.records;
   if (spec.budgetSlice !== budgetSlice(records.owner))
     throw new Error("foreign_budget_slice");
-  integer(spec.memoryMb, "session_memory", 32, 1536);
+  integer(spec.memoryMb, "session_memory", 32, 8192);
   runtimeUnit(spec.groupId);
   runtimeUnit(spec.generation);
   if (spec.role !== "main" && spec.role !== "worker")

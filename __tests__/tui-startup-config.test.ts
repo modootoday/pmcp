@@ -73,6 +73,14 @@ it("finds the nearest config and resolves group paths relative to it", () => {
   expect(startupSettings({ cwd: nested, runtime: "grok-cli" }).runtime).toBe(
     "grok-cli",
   );
+  writeFileSync(
+    join(cwd, "pmcp.toml"),
+    '[tui]\nruntime = "agy"\nmemory_mb = 8192\nsession_memory_mb = 3072\nmax_active = 2\n',
+  );
+  expect(startupSettings({ cwd })).toMatchObject({
+    memoryMb: 8192,
+    sessionMemoryMb: 3072,
+  });
 });
 
 it.each([

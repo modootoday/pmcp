@@ -50,7 +50,7 @@ export class LaunchJournal {
     text(value.cwd, "cwd");
     text(value.runtime, "runtime");
     text(value.createdAt, "created_at");
-    integer(value.memoryMb, "session_memory", 32, 1536);
+    integer(value.memoryMb, "session_memory", 32, 8192);
     if (value.resource !== undefined)
       resourceClaim(value.resource, this.records.owner);
     if (value.dockerCreation !== undefined) {

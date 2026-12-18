@@ -17,7 +17,7 @@ export function configureBudget(
     input.memoryMb ?? group.memoryMb,
     "memory_budget",
     128,
-    4096,
+    16384,
   );
   const maxActive = integer(
     input.maxActive ?? group.maxActive,

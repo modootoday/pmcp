@@ -64,7 +64,7 @@ export async function startSession(
   const scope = relative(group.projectRoot, cwd);
   if (scope === ".." || scope.startsWith("../"))
     throw new Error("cwd_outside_project");
-  const memoryMb = integer(input.memoryMb ?? 384, "session_memory", 32, 1536);
+  const memoryMb = integer(input.memoryMb ?? 384, "session_memory", 32, 8192);
   const executable = runtimeExecutables[runtime];
   if (!executable) throw new Error("unsupported_runtime");
   const args =
@@ -116,7 +116,7 @@ export async function startSession(
     group.profile === "docker" && !resource
       ? {
           args,
-          memoryMb: integer(memoryMb - 64, "container_memory", 32, 1472),
+          memoryMb: integer(memoryMb - 64, "container_memory", 32, 8128),
           cpuQuota: integer(
             input.containerCpuQuota ?? Math.floor(50000 / group.maxActive),
             "container_cpu",

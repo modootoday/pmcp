@@ -124,7 +124,7 @@ export function admitClaim(
     Number(host.Memory) / 1048576,
     "container_memory",
     32,
-    1472,
+    8128,
   );
   if (host.MemorySwap !== host.Memory || memoryMb - resource.memoryMb < 64)
     throw new Error("container_proxy_memory_unreserved");

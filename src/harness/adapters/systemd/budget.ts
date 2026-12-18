@@ -22,7 +22,7 @@ export async function budgetOperation(
   if (operation.action === "configure") {
     if (metadata.budgetSlice || backend.records().length)
       throw new Error("budget_already_initialized");
-    const memoryMb = integer(operation.memoryMb, "memory_budget", 128, 4096);
+    const memoryMb = integer(operation.memoryMb, "memory_budget", 128, 16384);
     const maxActive = integer(operation.maxActive, "max_active", 1, 5);
     const uncapped = Boolean(operation.uncapped || uncappedRequested());
     privateJson(backend.metadataPath, { ...metadata, budgetSlice: slice });
@@ -90,7 +90,7 @@ export async function budgetOperation(
   if (active.length >= integer(policy.maxActive, "max_active", 1, 5))
     throw new Error("runtime_capacity_exceeded");
   const spec = object(operation.spec);
-  const memoryMb = integer(spec.memoryMb, "session_memory", 32, 1536);
+  const memoryMb = integer(spec.memoryMb, "session_memory", 32, 8192);
   const resource =
     spec.resource === undefined
       ? undefined
@@ -108,7 +108,7 @@ export async function budgetOperation(
   }
   if (
     active.reduce((total, session) => total + session.memoryMb, 0) + memoryMb >
-    integer(policy.memoryMb, "memory_budget", 128, 4096)
+    integer(policy.memoryMb, "memory_budget", 128, 16384)
   )
     throw new Error("aggregate_memory_budget_exceeded");
   if ((resource || dockerPreparation) && !uncapped)
