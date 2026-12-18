@@ -118,6 +118,14 @@ fn extract_tool(payload: &Value) -> Option<String> {
     {
         return Some(s.to_string());
     }
+    if let Some(s) = payload
+        .get("toolCall")
+        .and_then(|t| t.get("name"))
+        .and_then(Value::as_str)
+        && !s.is_empty()
+    {
+        return Some(s.to_string());
+    }
     None
 }
 
@@ -567,5 +575,24 @@ mod tests {
         );
         assert_eq!(stdout_reply(Some("agy"), Some("PostToolUse"), None), "{}");
         assert_eq!(stdout_reply(Some("claude"), Some("PreToolUse"), None), "{}");
+    }
+
+    #[test]
+    fn antigravity_tool_call_name_is_extracted() {
+        let env = empty_env();
+        let ev = normalize_event(
+            Some("agy"),
+            Some("PreToolUse"),
+            &json!({
+                "hookEventName": "PreToolUse",
+                "conversationId": "conv-edit-1",
+                "toolCall": { "name": "edit_file", "args": { "Path": "/repo/a.rs" } }
+            }),
+            &env,
+        )
+        .unwrap();
+        assert_eq!(ev.harness, "agy");
+        assert_eq!(ev.kind, "tool_start");
+        assert_eq!(ev.tool.as_deref(), Some("edit_file"));
     }
 }
