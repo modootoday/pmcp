@@ -204,7 +204,7 @@ impl Exec {
                     let vcs = GitAdapter {
                         pmcp: pmcp_bin(&mailbox),
                     };
-                    spawn_desk(&host, &vcs, &project_root, &plan, show)
+                    spawn_desk(&host, &vcs, &project_root, &plan, show, mailbox.as_deref())
                 }
                 Effect::SwapProvider {
                     id,
@@ -423,12 +423,106 @@ fn desk_dir(vcs: &dyn VcsAdapter, root: &Path, plan: &LaunchPlan) -> Result<Path
     }
 }
 
+fn push_unique_dir(roots: &mut Vec<String>, candidate: &Path, follow_symlinks: bool) {
+    let ok = if follow_symlinks {
+        candidate.is_dir()
+    } else {
+        std::fs::symlink_metadata(candidate).is_ok_and(|md| md.file_type().is_dir())
+    };
+    if !ok {
+        return;
+    }
+    let resolved = std::fs::canonicalize(candidate).unwrap_or_else(|_| candidate.to_path_buf());
+    let text = resolved.to_string_lossy().into_owned();
+    if !roots.contains(&text) {
+        roots.push(text);
+    }
+}
+
+fn sessions_state_dir(config: &Path) -> Option<PathBuf> {
+    let raw = std::fs::read_to_string(config).ok()?;
+    let mut in_sessions = false;
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_sessions = trimmed == "[sessions]";
+            continue;
+        }
+        if !in_sessions {
+            continue;
+        }
+        if let Some((key, val)) = trimmed.split_once('=')
+            && key.trim() == "state_dir"
+        {
+            let cleaned = val
+                .split('#')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'');
+            if !cleaned.is_empty() && !cleaned.starts_with('$') && !cleaned.starts_with('~') {
+                let path = Path::new(cleaned);
+                return Some(if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    config.parent().unwrap_or_else(|| Path::new(".")).join(path)
+                });
+            }
+        }
+    }
+    None
+}
+
+// Codex's workspace-write sandbox blocks writes outside cwd unless listed in writable_roots.
+pub(crate) fn codex_writable_roots(dir: &Path, mailbox: Option<&Mailbox>) -> Vec<String> {
+    let mut roots = Vec::new();
+    let canon_dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if let Ok(out) = std::process::Command::new("git")
+        .args(["-C"])
+        .arg(dir)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        && out.status.success()
+    {
+        let common = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        if !common.as_os_str().is_empty() {
+            let canon_common = std::fs::canonicalize(&common).unwrap_or_else(|_| common.clone());
+            if !canon_common.starts_with(&canon_dir) {
+                push_unique_dir(&mut roots, &canon_common, true);
+            }
+        }
+    }
+    if let Some(m) = mailbox {
+        let mut state_candidates = Vec::new();
+        if let Some(p) = m.actor_file.parent() {
+            state_candidates.push(p.to_path_buf());
+            if let Some(gp) = p.parent() {
+                state_candidates.push(gp.to_path_buf());
+            }
+        }
+        if let Some(sd) = sessions_state_dir(&m.config) {
+            state_candidates.push(sd);
+        }
+        for state in state_candidates {
+            push_unique_dir(&mut roots, &state.join("messages"), false);
+            push_unique_dir(&mut roots, &state.join("inbox"), false);
+        }
+    }
+    roots
+}
+
 fn spawn_desk(
     host: &PtyHost,
     vcs: &dyn VcsAdapter,
     root: &Path,
     plan: &LaunchPlan,
     show: bool,
+    mailbox: Option<&Mailbox>,
 ) -> Event {
     let dir = match desk_dir(vcs, root, plan) {
         Ok(dir) => dir,
@@ -447,6 +541,12 @@ fn spawn_desk(
     if let Some(profile) = &plan.profile {
         req["profile"] = json!(profile);
         req["delivery_setup"] = json!(true);
+    }
+    if plan.runtime == "codex" {
+        let roots = codex_writable_roots(&dir, mailbox);
+        if !roots.is_empty() {
+            req["codex_writable_roots"] = json!(roots);
+        }
     }
     let reply = host.call(req);
     if reply["ok"] != true {
@@ -559,5 +659,79 @@ fn read_git_diff(id: String, cwd: &str) -> Event {
             safe(&String::from_utf8_lossy(&o.stderr)),
         )),
         Err(e) => Event::Failed(Failure::new("diff", "git_unavailable", e.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git_ok(dir: &Path, args: &[&str]) {
+        let st = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .status()
+            .expect("run git");
+        assert!(st.success(), "git {args:?} failed");
+    }
+
+    #[test]
+    fn codex_writable_roots_collects_linked_common_dir_and_mailbox_dirs() {
+        let base = std::env::temp_dir().join(format!("pmcp-tui-roots-{}", token()));
+        let main = base.join("main");
+        let wt = base.join("desk-a");
+        let state = base.join("state");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(state.join("messages")).unwrap();
+        std::fs::create_dir_all(state.join("inbox")).unwrap();
+        let cfg = base.join("pmcp.toml");
+        std::fs::write(&cfg, "[sessions]\nstate_dir = \"state\"\n").unwrap();
+
+        git_ok(&main, &["init", "-q", "-b", "main"]);
+        std::fs::write(main.join("a.txt"), "hi\n").unwrap();
+        git_ok(&main, &["add", "a.txt"]);
+        git_ok(&main, &["commit", "-q", "-m", "init"]);
+        git_ok(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "desk-a",
+                wt.to_str().unwrap(),
+            ],
+        );
+
+        let mb = Mailbox {
+            pmcp: PathBuf::from("pmcp"),
+            config: cfg,
+            actor_file: state.join("actor.json"),
+        };
+        let roots = codex_writable_roots(&wt, Some(&mb));
+        let common = std::fs::canonicalize(main.join(".git")).unwrap();
+        let messages = std::fs::canonicalize(state.join("messages")).unwrap();
+        let inbox = std::fs::canonicalize(state.join("inbox")).unwrap();
+        assert!(
+            roots.contains(&common.to_string_lossy().into_owned()),
+            "{roots:?}"
+        );
+        assert!(
+            roots.contains(&messages.to_string_lossy().into_owned()),
+            "{roots:?}"
+        );
+        assert!(
+            roots.contains(&inbox.to_string_lossy().into_owned()),
+            "{roots:?}"
+        );
+        assert_eq!(roots.len(), 3, "duplicates must be suppressed: {roots:?}");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
