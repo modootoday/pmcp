@@ -1323,7 +1323,8 @@
             ],
             "properties": {
               "feature": { "type": "string" },
-              "enabled": { "enum": ["toml", "auto", "default-off"] },
+              "enabled": { "enum": ["toml", "auto", "system", "default-off"] },
+              "mode": { "type": "string" },
               "projected": { "enum": ["yes", "drift", "no", "-"] },
               "claude": { "type": "string" },
               "codex": { "type": "string" },
