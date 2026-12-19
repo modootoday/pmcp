@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { SkillEntry } from "../src/catalog.js";
-import { cosine, find, lexicalScore } from "../src/find.js";
+import { encodeEntries } from "../src/embed/entries.js";
+import {
+  cosine,
+  find,
+  lexicalScore,
+  splitPositiveDescription,
+} from "../src/find.js";
 
 const entry = (name: string, description: string): SkillEntry => ({
   name,
@@ -155,5 +161,51 @@ describe("find", () => {
       cache,
     });
     expect(embedCalls).toBe(1);
+  });
+
+  it("excludes Not for clauses from lexical/embedding text and penalizes cited sibling slugs", async () => {
+    const target: SkillEntry = {
+      name: "@acme/gov/mcp-connection-audit",
+      package: "@acme/gov",
+      slug: "mcp-connection-audit",
+      description:
+        "Audit MCP client connection configs. Use when inspecting MCP servers. Not for sandbox escalation reviews.",
+      path: "/tmp/a/SKILL.md",
+    };
+    const sibling: SkillEntry = {
+      name: "@acme/gov/sandbox-escalation-audit",
+      package: "@acme/gov",
+      slug: "sandbox-escalation-audit",
+      description:
+        "Audit docker.sock mounts and escalation gates. Use when checking sandboxes. Not for mcp-connection-audit client config checks.",
+      path: "/tmp/b/SKILL.md",
+    };
+
+    const split = splitPositiveDescription(sibling.description);
+    expect(split.positive).not.toContain("mcp-connection-audit");
+    expect(split.notFor).toContain("mcp-connection-audit");
+
+    const seenPassages: string[] = [];
+    await encodeEntries(
+      {
+        modelId: "stub",
+        dims: 2,
+        embed: async (text) => {
+          seenPassages.push(text);
+          return new Float32Array([1, 0]);
+        },
+      },
+      [sibling],
+    );
+    expect(seenPassages[0]).not.toContain("mcp-connection-audit");
+
+    const lex = await find({
+      entries: [sibling, target],
+      intent: "mcp-connection-audit client config",
+      limit: 2,
+    });
+    expect(lex.matches[0]?.name).toBe(target.name);
+    const sibLex = lex.matches.find((m) => m.name === sibling.name);
+    expect(sibLex?.score ?? 0).toBeLessThan(lex.matches[0]!.score * 0.5);
   });
 });

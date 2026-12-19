@@ -52,16 +52,30 @@ function bigrams(text: string): Set<string> {
   return out;
 }
 
+export function splitPositiveDescription(description: string): {
+  readonly positive: string;
+  readonly notFor: string;
+} {
+  const clean = description.replace(/\s+/g, " ").trim();
+  const match = /\bNot for[:\s]/i.exec(clean);
+  if (!match) return { positive: clean, notFor: "" };
+  return {
+    positive: clean.slice(0, match.index).trim(),
+    notFor: clean.slice(match.index).trim(),
+  };
+}
+
 // Keep lexical fallback dependency-free so optional encoder failures cannot disable search.
 export function lexicalScore(intent: string, description: string): number {
+  const { positive } = splitPositiveDescription(description);
   const wanted = tokens(intent);
   if (wanted.length === 0) return 0;
-  const have = new Set(tokens(description));
+  const have = new Set(tokens(positive));
   const overlap =
     wanted.filter((token) => have.has(token)).length / wanted.length;
 
   const a = bigrams(intent);
-  const b = bigrams(description);
+  const b = bigrams(positive);
   if (a.size === 0 || b.size === 0) return overlap / 2;
   let shared = 0;
   for (const gram of a) if (b.has(gram)) shared += 1;
@@ -105,14 +119,18 @@ export async function find(options: FindOptions): Promise<FindResult> {
       options.cache?.put(cacheKey, query);
     }
     const scored: Match[] = [];
+    const lowerIntent = options.intent.toLowerCase();
     for (const entry of options.entries) {
       const vector = vectors.get(entry.name);
       if (!vector || vector.length !== query.length) continue;
+      const { notFor } = splitPositiveDescription(entry.description);
+      const notForPenalty =
+        notFor && notForSlugPenalty(lowerIntent, entry.slug, notFor);
       scored.push({
         name: entry.name,
         package: entry.package,
         description: entry.description,
-        score: cosine(query, vector),
+        score: cosine(query, vector) - (notForPenalty || 0),
       });
     }
     // Reject partial semantic coverage so missing vectors cannot distort the ranking.
@@ -124,18 +142,42 @@ export async function find(options: FindOptions): Promise<FindResult> {
     }
   }
 
+  const lowerIntent = options.intent.toLowerCase();
   return {
     ranking: "lexical",
     matches: rank(
-      options.entries.map((entry) => ({
-        name: entry.name,
-        package: entry.package,
-        description: entry.description,
-        score: lexicalScore(options.intent, entry.description),
-      })),
+      options.entries.map((entry) => {
+        const { notFor } = splitPositiveDescription(entry.description);
+        const raw = lexicalScore(options.intent, entry.description);
+        const penalty = notForSlugPenalty(lowerIntent, entry.slug, notFor);
+        return {
+          name: entry.name,
+          package: entry.package,
+          description: entry.description,
+          score: penalty > 0 ? raw * 0.15 : raw,
+        };
+      }),
       limit,
     ),
   };
+}
+
+function notForSlugPenalty(
+  lowerIntent: string,
+  ownSlug: string,
+  notFor: string,
+): number {
+  if (!notFor) return 0;
+  const ownLower = ownSlug.toLowerCase();
+  if (ownLower.length >= 4 && lowerIntent.includes(ownLower)) return 0;
+  const cited = notFor.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)+/g);
+  if (!cited) return 0;
+  for (const slug of cited) {
+    if (slug !== ownLower && slug.length >= 4 && lowerIntent.includes(slug)) {
+      return 0.4;
+    }
+  }
+  return 0;
 }
 
 function rank(matches: Match[], limit: number): Match[] {
