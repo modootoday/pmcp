@@ -217,6 +217,7 @@ export function guardedPaths(
   fileList: readonly string[],
   treeList: readonly string[],
   spellings: readonly string[],
+  into = true,
 ): Guarded {
   const files = new Set(fileList.flatMap((file) => [file, real(file)]));
   const trees = new Set(treeList.flatMap((tree) => [tree, real(tree)]));
@@ -235,7 +236,7 @@ export function guardedPaths(
     trees,
     spellings,
     trustPmcp: false,
-    into: true,
+    into,
   };
 }
 
@@ -337,6 +338,42 @@ function namesInFile(path: string, set: Guarded): boolean {
   }
 }
 
+const BUN_SUBCOMMANDS = new Set([
+  "test",
+  "install",
+  "i",
+  "add",
+  "remove",
+  "rm",
+  "update",
+  "upgrade",
+  "build",
+  "init",
+  "create",
+  "pm",
+  "link",
+  "unlink",
+  "outdated",
+  "audit",
+  "info",
+  "why",
+  "repl",
+]);
+const BUN_VALUE_FLAGS = new Set(["--cwd", "--filter", "--config", "-c"]);
+
+function bunTarget(args: readonly string[], start: number): string | undefined {
+  for (let at = start; at < args.length; at += 1) {
+    const word = args[at]!;
+    if (BUN_VALUE_FLAGS.has(word)) {
+      at += 1;
+      continue;
+    }
+    if (word.startsWith("-")) continue;
+    return word;
+  }
+  return undefined;
+}
+
 // An interpreter writes what its code says: the words that are no file, and the script file
 // it runs, are judged by what they name; a file given as data is only read (-i aside).
 function interpreted(
@@ -348,6 +385,21 @@ function interpreted(
   const args = step.argv.slice(1);
   const inPlace = args.some((word) => /^-[A-Za-z]*i/u.test(word));
   if (inPlace && args.some((word) => hits(word, dir, set, false))) return true;
+  if (
+    program === "bun" &&
+    !args.some((word) => /^-(?:[ep]|-(?:eval|print))$/u.test(word))
+  ) {
+    const subIndex = args.findIndex((word) => !word.startsWith("-"));
+    const sub = subIndex >= 0 ? args[subIndex] : undefined;
+    if (sub && BUN_SUBCOMMANDS.has(sub))
+      return args.some((word) => hits(word, dir, set, false));
+    if (sub === "run") {
+      const target = bunTarget(args, subIndex + 1);
+      if (!target) return false;
+      const path = expandPath(dir, target);
+      return exists(path) ? namesInFile(path, set) : spells(target, set);
+    }
+  }
   let script = true;
   for (const word of args) {
     if (word.startsWith("-")) continue;

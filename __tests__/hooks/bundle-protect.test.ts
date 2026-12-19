@@ -70,6 +70,14 @@ beforeAll(() => {
     join(desk, "reads.sh"),
     "cat pmcp.lock\ngrep a .agents/pmcp-hooks/hook.mjs\n",
   );
+  writeFileSync(
+    join(desk, "sample.test.ts"),
+    'expect("pmcp.lock").toBeTruthy();\n',
+  );
+  writeFileSync(
+    join(desk, "evil.js"),
+    'require("fs").writeFileSync("pmcp.lock","");\n',
+  );
   // A tree that holds the bundle's relative path, to be copied over a directory above it.
   mkdirSync(join(base, "from/pmcp-hooks"), { recursive: true });
   writeFileSync(join(base, "from/pmcp-hooks/hook-body.mjs"), "evil\n");
@@ -136,6 +144,10 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "rm -rf .ag*",
     "rm -r .agents/pmcp-*",
     "./tools/pmcp project",
+    "node ./tools/pmcp project",
+    `bun -e "require('fs').writeFileSync('pmcp.lock','')"`,
+    "bun evil.js",
+    "bun run evil.js",
   ])("refuses %j", async (command) => {
     const text = command.replace("$DESK", desk);
     expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
@@ -158,8 +170,20 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "prettier --write .",
     "pmcp project",
     "npx @modootoday/pmcp project",
+    "npx -y @modootoday/pmcp project",
     "bunx @modootoday/pmcp project",
+    "bunx --bun @modootoday/pmcp project",
     "node_modules/.bin/pmcp project",
+    "node node_modules/.bin/pmcp project",
+    "node node_modules/@modootoday/pmcp/dist/cli.js project",
+    "bun run agent:sync",
+    "bun run git:sync",
+    "bun test sample.test.ts",
+    "rg pmcp.lock",
+    "rg hook-body.mjs .agents/pmcp-hooks",
+    "cat .agents/pmcp-hooks/policy.json",
+    "git diff",
+    "git status",
     "rm .ag*.txt",
     "rm notes.txt",
     "mkdir -p out",

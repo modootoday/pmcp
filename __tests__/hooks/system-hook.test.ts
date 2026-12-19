@@ -130,6 +130,11 @@ describe("the system hook", () => {
       `tar -tf evil.tar -C ${home}`,
       "unzip -l evil.zip",
       "git clone https://example.com/tool.git",
+      "git add src/a.ts",
+      'git commit -m "ok"',
+      "git push",
+      "git pull",
+      "tar -xf build.tar",
     ])
       expect(run(dir, "Bash", command).verdict, command).not.toBe("deny");
   });
