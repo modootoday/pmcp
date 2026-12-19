@@ -135,6 +135,9 @@ export function hookOutputs(spec: ProjectSpec): Output[] {
           tool === "antigravity"
             ? `printf '%s\\n' '{"decision":"allow"}'`
             : undefined,
+          undefined,
+          false,
+          ADAPTER,
         );
         const timeout =
           tool === "gemini"

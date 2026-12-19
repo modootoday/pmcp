@@ -105,13 +105,19 @@ describe("the projected hook loader", () => {
     expect(decision(result.stdout)).toBe("deny");
   });
 
-  it("fails open when the body cannot load", (t) => {
+  it("refuses a tool call when the body cannot load, and lets other events pass", (t) => {
     const { root, run } = projected(t);
     rmSync(join(root, ".agents/pmcp-hooks/hook-body.mjs"));
-    const result = run(HEREDOC);
-    expect(result.status).toBe(0);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toMatch(/pmcp hook body did not load/u);
+    const result = run("ls");
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/the hook body did not load .*refused/u);
+    const stop = spawnSync(
+      process.execPath,
+      [join(root, ".agents/pmcp-hooks/hook.mjs"), "claude", "stop"],
+      { cwd: root, input: "{}", encoding: "utf8" },
+    );
+    expect(stop.status).toBe(0);
+    expect(stop.stderr).toMatch(/did not load/u);
   });
 
   it("never reuses a cached integrity verdict for an edited policy", (t) => {

@@ -1,41 +1,24 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { LOCK_FILE, POLICY_FILE, sha256 } from "../hooks/compiled.js";
 import { RUNTIME_IDS, type RuntimeId } from "../hooks/contract.js";
 import { RUNTIMES } from "../hooks/runtimes/index.js";
+import type { CompiledPolicy } from "../hooks/compiled.js";
 import { featureCatalog, type FeatureNeeds } from "./features/catalog.js";
+import { effectiveGuards } from "./features/effective.js";
 import { featureSupport, readMeasurement } from "./features/support.js";
 import { codexTrust, codexTrustKeys } from "./features/trust.js";
+import { policyOnDisk } from "./policy-on-disk.js";
 import type { ProjectSpec } from "./spec.js";
 
 export interface FeatureRow {
   readonly feature: string;
-  readonly enabled: "toml" | "auto" | "default-off";
+  readonly enabled: "toml" | "auto" | "system" | "default-off";
   readonly projected: "yes" | "drift" | "no" | "-";
   readonly claude: string;
   readonly codex: string;
   readonly codexTrust: string;
   // Support per runtime; claude and codex above repeat their cells for older readers.
   readonly cells: Readonly<Record<RuntimeId, string>>;
-}
-
-function onDisk(root: string): { text: string; locked: boolean } | null {
-  const file = join(root, POLICY_FILE);
-  if (!existsSync(file)) return null;
-  const text = readFileSync(file, "utf8");
-  // A lock that is not JSON verifies nothing; doctor reports it beside the outputs check.
-  let lock: { outputs?: { path: string; sha256?: string }[] } = {};
-  try {
-    if (existsSync(join(root, LOCK_FILE)))
-      lock = JSON.parse(readFileSync(join(root, LOCK_FILE), "utf8")) as {
-        outputs?: { path: string; sha256?: string }[];
-      };
-  } catch {
-    lock = {};
-  }
-  const entry = lock.outputs?.find((output) => output.path === POLICY_FILE);
-  return { text, locked: entry?.sha256 === sha256(text) };
+  // With a system tier installed: the mode the system hook applies and the tier that set it.
+  readonly mode?: string;
 }
 
 function nativeEvents(needs: FeatureNeeds): string[] {
@@ -54,7 +37,7 @@ function enabledSource(
 
 function projectionState(
   on: boolean,
-  disk: ReturnType<typeof onDisk>,
+  disk: ReturnType<typeof policyOnDisk>,
   expected: string,
 ): FeatureRow["projected"] {
   if (!on) return "-";
@@ -62,13 +45,27 @@ function projectionState(
   return disk.text === expected && disk.locked ? "yes" : "drift";
 }
 
+function modeCell(
+  on: boolean,
+  guard: { mode: string; tier: string } | undefined,
+): string {
+  if (guard) return `${guard.mode} (${guard.tier})`;
+  return on ? "on (project)" : "-";
+}
+
 export function featureRows(
   spec: ProjectSpec,
-  options: { home: string; env: Readonly<Record<string, string | undefined>> },
+  options: {
+    home: string;
+    env: Readonly<Record<string, string | undefined>>;
+    floor?: CompiledPolicy;
+  },
 ): FeatureRow[] {
-  const policy = spec.hookBundle?.policy ?? null;
-  const expected = policy ? `${JSON.stringify(policy, null, 2)}\n` : "";
-  const disk = onDisk(spec.root);
+  const own = spec.hookBundle?.policy ?? null;
+  const expected = own ? `${JSON.stringify(own, null, 2)}\n` : "";
+  const effective = effectiveGuards(options.floor, own);
+  const policy = effective.policy;
+  const disk = policyOnDisk(spec.root);
   const keys = codexTrustKeys(options.home, options.env);
   const measurements = Object.fromEntries(
     RUNTIME_IDS.map((id) => [id, readMeasurement(id)]),
@@ -81,8 +78,10 @@ export function featureRows(
   return featureCatalog(policy).map((needs) => {
     const on = active.has(needs.id);
     const source = spec.featureSources?.[needs.id];
-    const enabled = enabledSource(on, source);
-    const projected = projectionState(on, disk, expected);
+    const guard = effective.guards.get(needs.id);
+    const bySystem = guard?.tier === "system" && guard.mode !== "off";
+    const enabled = bySystem ? "system" : enabledSource(on, source);
+    const projected = bySystem ? "-" : projectionState(on, disk, expected);
     const cell = (runtime: RuntimeId) => {
       if (!on || !policy?.targets.includes(runtime)) return "-";
       const support = featureSupport(needs, measurements[runtime]);
@@ -107,6 +106,7 @@ export function featureRows(
       codex: cells.codex,
       codexTrust: trust,
       cells,
+      ...(options.floor ? { mode: modeCell(on, guard) } : {}),
     };
   });
 }

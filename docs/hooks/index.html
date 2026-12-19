@@ -315,8 +315,130 @@ session store or evaluate): the call is judged by its tool kind alone. A policy 
 no longer matches pmcp.lock is still refused, table or not. The runtime timeout pmcp
 projects covers every try plus the hook&#39;s startup, so the runtime never stops the hook
 before the table decides.</p>
+<p>A <code>hook-body.mjs</code> that cannot load at all (missing, empty, cut short or throwing) leaves <code>hook.mjs</code> with no guards, so it judges the tool call itself, from <code>failureCalls</code> in <code>policy.json</code> (where each runtime keeps the tool, command and paths of a call, written by <code>pmcp project</code>) and <code>[hooks.failure]</code>. Always let through is the repair: a shell call that is exactly <code>pmcp project</code> or <code>pmcp project --check</code> (also as <code>npx @modootoday/pmcp project</code> or by a path to the installed <code>pmcp</code>; the unscoped package of that name on npm is another program and does not pass), nothing chained. <code>pass = [&quot;read&quot;]</code> lets the read tools through, and <code>edit-own-worktree</code> an edit whose every path is inside the linked worktree whose bundle this is, with one line of warning on stderr; even then an edit is refused of the bundle files and their directory, <code>pmcp.lock</code>, <code>pmcp.toml</code> (it holds <code>[hooks.failure]</code>), anything under <code>node_modules</code> or <code>.git</code>, and any file named <code>pmcp</code> (what the repair would run), as written and with symlinks followed. A call is judged by the descriptor of its own runtime first and then by the others, so a call a runtime makes through another one&#39;s projection still finds the repair. Everything else is refused with exit 2 and a line that names the cause and says to run <code>pmcp project</code>; other events pass so a session can still start. With no <code>[hooks.failure]</code> table nothing but the repair passes. <code>policy.json</code> is read here without the hash check the body makes, which is one more reason the bundle files are ones a session may not write. If <code>hook.mjs</code> itself or <code>policy.json</code> cannot be read, only the operator can repair it, outside the session; so can they for a <code>policy.json</code> projected before <code>failureCalls</code> existed, which lets nothing through, the repair included, until <code>pmcp project</code> is run outside the session. A session cannot do that damage itself. The guard protects <code>hook-body.mjs</code>, <code>hook.mjs</code>, <code>policy.json</code> and <code>pmcp.lock</code> of the checkout the session works in and of the main checkout, and decides by what a call can touch, not by how it is spelled. Refused: a Write or Edit of one of them; a shell redirect into one, from a plain command or a group, subshell or loop; a program that is not a reader given a path that resolves to one (symlinks followed) or to <code>.agents/pmcp-hooks</code>, or given a glob that matches one (for a recursive command, also a glob that matches a directory above them, as <code>rm -rf .ag*</code> does); a recursive command given a directory that holds them (<code>rm -rf .</code>); <code>cp</code>, <code>mv</code>, <code>install</code> and <code>rsync</code> whose target is one, directly or by the name of a source copied into a directory; <code>mv</code> of a directory above them (<code>mv .agents x</code>) and a copy of a tree that holds them over such a directory (<code>cp -rT</code>, <code>rsync -a src/ .agents/</code>, <code>rsync --delete</code>); <code>ln</code> to a directory above them; <code>sed -i</code>, <code>find -delete</code> and <code>find -exec</code> of a program that is not a reader on one; <code>xxd -r</code>, <code>tree -o</code>, <code>dd of=</code> and <code>zip -m</code> onto one; a git command that rewrites the tree (<code>checkout</code>, <code>restore</code>, <code>reset --hard</code>, <code>apply</code>, <code>am</code>, <code>stash</code>, <code>clean</code>, <code>rm</code>, <code>mv</code>, <code>switch</code>; not <code>reset</code> or <code>restore --staged</code>, which only move the index) naming one, or applying a patch whose text names one; a git command that names no path and so acts on a whole tree that holds them, as when <code>.agents/</code> is gitignored (<code>git clean -x</code> or <code>-X</code> without <code>-n</code> or a pathspec, judged from the directory it runs in after <code>-C</code> and <code>--work-tree</code>; <code>git stash -a</code> without a pathspec and <code>git checkout-index -f -a</code>, judged by the checkout), and <code>git checkout</code>, <code>restore</code>, <code>rm</code>, <code>clean -x</code> or <code>stash -a</code> given a pathspec with magic (<code>:/</code>, <code>:(top)</code>, <code>:!x</code>, <code>:^x</code>), judged by the checkout; <code>git clean</code> without <code>-x</code> and <code>git stash -u</code> never touch a gitignored bundle, and a bundle removed by any other means fails closed; an interpreter (<code>python</code>, <code>node</code>, <code>perl</code>, <code>ruby</code>, <code>php</code>, <code>awk</code>, <code>eval</code>) whose inline code or script file spells <code>pmcp.lock</code>, <code>pmcp-hooks</code> or <code>hook-body.mjs</code>; a shell run with <code>-c</code> is read the same way, and so is a shell script file that is run (<code>bash x.sh</code>, <code>sh x.sh</code>, <code>./x.sh</code>, <code>source x.sh</code>, <code>. x.sh</code>, up to three scripts deep), judged by the commands in it; a script for another language by what it spells; and a command the parser cannot read that spells one. Reading stays allowed (<code>cat</code>, <code>grep</code>, <code>diff</code>, <code>sed -n</code>, <code>perl -ne</code>, <code>cp</code> from one), and so do <code>git add</code>, <code>git diff</code>, <code>zip -r a.zip .</code> and pmcp itself: <code>pmcp</code>, <code>npx @modootoday/pmcp</code>, <code>bunx @modootoday/pmcp</code> and a path ending in <code>node_modules/.bin/pmcp</code>; a script elsewhere that is merely named <code>pmcp</code>, and the unscoped npm package of that name, are judged like any other program. With a <a href="#security-boundaries">system tier</a> installed, the runtime settings and plugin files it lists are guarded the same way. Not covered: a program that builds a path at run time, a script that names no path of its own, a script file that is missing, larger than 256 KB or unreadable when the call is judged (a script the session writes and runs in the same command line is not there yet to be read), a program the script runs that is not a shell (judged only by its own command line), and a change by the operator or another tool outside a session.</p>
 <p>Either way the call carries one line naming the guard and the cause, e.g.
 <code>pmcp hooks: sessions.leases failed (timeout 2000 ms); refused</code>.</p>
+<h2 id="security-boundaries">Security boundaries</h2>
+<p>The guards come in two tiers. Which one a host has decides what they can stop.</p>
+<p><strong>The project tier is a speed bump.</strong> Every agent session runs as the same user as the
+operator, and that user owns the bundle, <code>pmcp.toml</code>, <code>pmcp.lock</code> and the runtimes&#39; settings.
+The project hooks keep instructed agents and accidents away from the guards, and the bundle
+guard refuses the tool calls that would change them, but a process of that user that does not
+go through a hooked tool call (a program the session starts in the background, another tool, a
+path built at run time or read from a variable) can still change any of them, or the
+<code>.claude/settings.json</code> and <code>.codex/hooks.json</code> that register the hook. This is all a host
+without a system tier has, and pmcp says so: <code>pmcp doctor</code> reports the system tier as absent.</p>
+<p><strong>The system tier is root&#39;s.</strong> <code>pmcp system install</code> writes the floor, the hook and the
+runtimes&#39; managed settings under <code>/etc</code>, owned by root and writable by no one else:</p>
+<div class="scroll"><table><thead><tr><th>File</th><th>What it holds</th></tr></thead><tbody><tr><td><code>/etc/pmcp/policy.json</code></td><td>The floor: the guards of <code>[system.guards]</code>, the paths below and the hook&#39;s environment, compiled as <code>[hooks.guards]</code> is.</td></tr>
+<tr><td><code>/etc/pmcp/hook.mjs</code></td><td>The hook, one self-contained file. It loads nothing from the project, <code>node_modules</code> or a user-writable cache.</td></tr>
+<tr><td><code>/etc/claude-code/managed-settings.d/50-pmcp.json</code></td><td><code>allowManagedHooksOnly</code>, the hook for every event with <code>onFailure = &quot;block&quot;</code> on the tool event, <code>permissions.disableBypassPermissionsMode = &quot;disable&quot;</code>, the allowed <code>enabledPlugins</code>, with <code>mcp_servers</code> set <code>allowManagedMcpServersOnly</code> and <code>allowedMcpServers</code>, with <code>known_marketplaces</code> set <code>strictKnownMarketplaces</code>, and an <code>env</code> that pins <code>PATH</code>, <code>HOME</code> and <code>SHELL=/bin/bash</code> and empties <code>BASH_ENV</code>, <code>ENV</code>, <code>CLAUDE_CODE_SHELL_PREFIX</code>, <code>LD_PRELOAD</code>, <code>LD_LIBRARY_PATH</code> and <code>LD_AUDIT</code>.</td></tr>
+<tr><td><code>/etc/codex/requirements.toml</code></td><td><code>allow_managed_hooks_only = true</code>, <code>[features] hooks = true</code> (without it Codex runs no hook at all), <code>[hooks] managed_dir = &quot;/etc/pmcp&quot;</code> and the same hooks, <code>onFailure = &quot;block&quot;</code> on the tool event, and with <code>mcp_servers</code> an <code>[mcp_servers.&quot;&lt;name&gt;&quot;.identity]</code> table per allowed server; Codex disables any other server. pmcp owns this file whole: an unknown key there stops Codex from starting, so only keys measured against Codex are written.</td></tr>
+<tr><td><code>/etc/pmcp/manifest.json</code></td><td>The sha256 of every file the install wrote, so the next install refuses to overwrite one it did not write and <code>pmcp doctor</code> notices a file changed since.</td></tr></tbody></table></div>
+<p>Each hook runs as <code>/usr/bin/env -i HOME=&lt;home&gt; LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=&lt;path&gt; TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs &lt;runtime&gt; &lt;event&gt;</code>:
+it starts with none of the session&#39;s variables, because any of them (<code>NODE_OPTIONS</code>, a preload,
+<code>OPENSSL_CONF</code>) can make the root-owned Node load the user&#39;s code. <code>HOME</code> locates the protected
+paths and the hook&#39;s own state, <code>PATH</code> is the one programs the guards start resolve from, and
+the locale and time zone keep output and log times stable; nothing else is needed, since the
+working directory and the session come in the payload. The hook resets its own environment to
+the same list from <code>policy.json</code> before any guard runs, so <code>git</code> and every other program it
+starts get it too. With managed-only hooks on, neither runtime runs the hooks of the project,
+the user settings or a plugin that is not allowed; the system hook does the project&#39;s work
+instead:</p>
+<ul>
+<li><strong>It reads the project policy as data.</strong> In a checkout with a bundle it reads
+<code>.agents/pmcp-hooks/policy.json</code>, verified against <code>pmcp.lock</code> as the project hook does but
+without the per-user verdict cache, and merges it with the floor. For each guard the
+stricter mode wins (<code>deny</code> &gt; <code>graded</code> &gt; <code>ask</code> &gt; <code>warn</code> &gt; <code>observe</code> &gt; <code>off</code>); a floor guard
+keeps the floor&#39;s options. The project adds guards, checks, custom and external guards and
+its session settings; it cannot lower or remove a floor guard. The runtimes, the emergency
+switch, the protected paths and where state and logs live come from the floor alone: the
+project&#39;s <code>stateDir</code>, <code>logFile</code> and <code>XDG_STATE_HOME</code> are ignored, and state goes under the
+floor&#39;s <code>HOME</code>. A project policy that is missing, edited or unverified leaves the floor alone
+in force; the session is told so in the context of its start and of each prompt, and nothing
+is blocked for it.</li>
+<li><strong>It guards what holds the guards.</strong> Beyond the project bundle it refuses, as the bundle
+guard does, a tool call that writes <code>~/.claude.json</code>, <code>~/.claude/settings.json</code>,
+<code>~/.claude/settings.local.json</code>, <code>~/.codex/config.toml</code>, <code>~/.codex/hooks.json</code>, the
+project&#39;s <code>.mcp.json</code>, anything under <code>~/.claude/plugins</code>, or anything under <code>/etc/pmcp</code>,
+<code>/etc/claude-code</code> and <code>/etc/codex</code>. It also refuses <code>claude plugin</code>, <code>claude mcp</code>,
+<code>codex plugin</code> and <code>codex mcp</code>, and counts as writes into those paths a git command that is
+not a reader run in one (<code>git -C</code>, <code>--work-tree</code>, <code>--git-dir</code>, or a <code>clone</code> into one),
+<code>tar -x</code> and <code>unzip</code> extracting into one or into a directory above one (such as <code>~</code>).</li>
+<li><strong>The emergency switch is root&#39;s.</strong> <code>emergency_off_file</code> counts only while the file and its
+directory are owned by root and writable by no one else; otherwise the hook ignores it and
+says so at session start.</li>
+<li><strong>It fails closed.</strong> A floor that cannot be read or a hook that throws refuses the tool call
+(exit 2, and the runtime&#39;s <code>onFailure = &quot;block&quot;</code> covers a hook that does not start). Other
+events pass, since a refused Stop would keep a session from stopping.</li>
+</ul>
+<p>What the system tier does not cover yet:</p>
+<ul>
+<li>Shell start-up files (<code>~/.bashrc</code>, <code>~/.profile</code> and the like) and Claude&#39;s
+<code>~/.claude/shell-snapshots</code>, which the agents&#39; shells read and the agents&#39; user can write.</li>
+<li>Writes into the plugin cache by a program the parser does not know, or by a path built at
+run time.</li>
+<li>The runtimes&#39; own programs run outside a tool call, a modified or different client that
+ignores managed settings, and the agents&#39; user changing files the guards do not list.</li>
+</ul>
+<p>These wait on a decision about an OS sandbox for the agents, which the operator has not made
+yet; pmcp does not try to close them with more patterns. Codex has no managed <code>env</code>, so its
+hook command alone empties the session&#39;s variables. A hard boundary still needs the agents
+under another user.</p>
+<h3 id="system"><code>[system]</code></h3>
+<p>The system tier&#39;s source is a <code>[system]</code> table, in the project <code>pmcp.toml</code> or in a file passed
+with <code>--config</code> (such as one kept as <code>/etc/pmcp/pmcp.toml</code>). It reaches the host only through
+<code>pmcp system render</code>, which prints the sha256 of each file and a digest of them all, and a root
+<code>pmcp system install &lt;dir&gt; --expect &lt;digest&gt;</code>. Install shows its diff first and writes nothing
+when the digest differs from the one passed, when a file it would replace is not one it wrote,
+or when the <code>node</code> it names, or a directory above it, is not root&#39;s or is writable by group or
+others. It stages every file beside its target, records the new manifest as
+<code>manifest.next.json</code> before the first rename and writes <code>manifest.json</code> last, so an install
+stopped part way is finished by the next one.</p>
+<div class="scroll"><table><thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Meaning</th></tr></thead><tbody><tr><td><code>home</code></td><td>path</td><td>required</td><td>The agents&#39; user&#39;s home: the protected paths and the hook&#39;s state are under it, and the managed <code>env</code> and the hook pin <code>HOME</code> to it.</td></tr>
+<tr><td><code>targets</code></td><td>list</td><td><code>[&quot;claude&quot;, &quot;codex&quot;]</code></td><td>Runtimes that get managed settings. Only <code>claude</code> and <code>codex</code> have a system tier.</td></tr>
+<tr><td><code>path</code></td><td>string</td><td><code>/usr/local/sbin:...:/sbin:/bin</code></td><td>The <code>PATH</code> Claude&#39;s managed <code>env</code> and the hook pin; absolute directories only.</td></tr>
+<tr><td><code>node</code></td><td>path</td><td><code>/usr/bin/node</code></td><td>The Node that runs the hook. Install refuses one that root does not own.</td></tr>
+<tr><td><code>timeout_sec</code></td><td>integer</td><td><code>30</code></td><td>Claude&#39;s timeout for each hook.</td></tr>
+<tr><td><code>enabled_plugins</code></td><td>list</td><td><code>[]</code></td><td>The Claude plugins allowed under managed-only mode, as <code>name@marketplace</code>.</td></tr>
+<tr><td><code>known_marketplaces</code></td><td>list</td><td>none</td><td>Claude&#39;s <code>strictKnownMarketplaces</code>: tables with a <code>source</code> and its string fields, such as <code>{ source = &quot;github&quot;, repo = &quot;owner/name&quot; }</code>.</td></tr>
+<tr><td><code>emergency_off_file</code></td><td>path</td><td>none</td><td>An absolute path; while the file exists every guard passes. It counts only when the file and its directory are root&#39;s and writable by no one else.</td></tr>
+<tr><td><code>[system.mcp_servers]</code></td><td>table</td><td>none</td><td>The MCP servers allowed, one <code>[system.mcp_servers.&lt;name&gt;]</code> each with exactly one of <code>command</code> or <code>url</code>, which Codex matches the server by.</td></tr>
+<tr><td><code>[system.guards]</code></td><td>table</td><td>none</td><td>The floor&#39;s guards, written as under <code>[hooks.guards.&lt;group&gt;.&lt;name&gt;]</code>. <code>custom</code> and <code>external</code> stay in the project.</td></tr></tbody></table></div>
+<p>Paths and <code>path</code> may hold only letters, digits and <code>. _ / : + -</code>, since they are written into a
+shell command.</p>
+<pre><code>[system]
+home = &quot;/srv/agent&quot;
+enabled_plugins = [&quot;fleet@tools&quot;]
+
+[system.mcp_servers.docs]
+url = &quot;https://mcp.example.com/docs&quot;
+
+[system.guards.git.stage_all]
+mode = &quot;deny&quot;
+
+[system.guards.shell.in_place_edit]
+mode = &quot;deny&quot;</code></pre>
+<p><code>pmcp doctor</code> reports the system tier as <code>ok</code> only when <code>hook.mjs</code> and <code>policy.json</code> match the
+manifest, no install is left half done, each managed file holds managed-only hooks and a hook
+with <code>onFailure = &quot;block&quot;</code> (and Codex <code>[features] hooks = true</code>), the <code>node</code> is root&#39;s, and every
+file and directory is root&#39;s with no group or other write. Its features table then shows the
+mode each guard has with the floor merged in, and whether the system or the project tier set it.</p>
+<h3 id="the-project-hook-entries">The project hook entries</h3>
+<ul>
+<li><strong>A hook that cannot start fails closed on tool calls.</strong> Claude Code reads exit 1 as a
+pass, so the Claude entry for the tool event is <code>node &quot;.../hook.mjs&quot; claude before_tool || exit 2</code>,
+and the Codex one runs the hook without <code>exec</code> and ends with <code>|| exit 2</code>: a missing
+<code>hook.mjs</code> or a crash of Node itself refuses the call. Other events keep Node&#39;s exit code,
+since a refused Stop would keep a session from stopping. Gemini, Antigravity, Grok and
+OpenCode keep their entries as they were. The Codex, Gemini, Antigravity and Grok entries
+walk up to the first directory that holds <code>.agents/pmcp-hooks/hook.mjs</code>, passing by a nested
+<code>pmcp.toml</code> without one, so a package with its own <code>pmcp.toml</code> is judged by the bundle above
+it. A directory on the way whose <code>pmcp.lock</code> lists <code>hook.mjs</code> while the file is gone stops
+the walk: the Codex tool call is refused (exit 2), and other entries skip. With no bundle up
+the tree the hook is skipped, as before. The hook reads <code>policy.json</code> against <code>pmcp.lock</code>
+and never needs <code>pmcp.toml</code> at run time.</li>
+</ul>
 <h2 id="hookschecksafter_edit-and-hookscheckson_stop"><code>[hooks.checks.after_edit]</code> and <code>[hooks.checks.on_stop]</code></h2>
 <p>Checks report through context and never block; a check that cannot run is
 logged and stays quiet.</p>

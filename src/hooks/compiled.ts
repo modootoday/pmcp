@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { MailboxSettings } from "../sessions/types.js";
 import type { GateLocation, LeaseFiles } from "../sessions/lease-files.js";
 import type { FailureSettings } from "./dispatch/failure.js";
+import type { FailureCall } from "./runtimes/failure-call.js";
 import type { Mode, RuntimeId } from "./contract.js";
 import {
   rememberVerified,
@@ -66,6 +67,8 @@ export interface CompiledPolicy {
   readonly emergencyOffFile?: string;
   // [hooks.failure], only when declared.
   readonly failure?: FailureSettings;
+  // How the loader reads a tool call per runtime when the body cannot load.
+  readonly failureCalls?: Readonly<Record<string, FailureCall>>;
 
   readonly stateDir?: string;
 
@@ -88,6 +91,21 @@ export interface CompiledPolicy {
   readonly lowering: Readonly<
     Partial<Record<RuntimeId, { readonly ask: AskFallback }>>
   >;
+  // Only in the system tier's /etc/pmcp/policy.json; a project policy never carries it.
+  readonly system?: SystemSection;
+}
+
+// The system floor's own facts: the paths outside any project that hold the guards, and the
+// environment the hook and the programs it runs use whatever the runtime passed.
+export interface SystemSection {
+  readonly protect: {
+    readonly files: readonly string[];
+    readonly trees: readonly string[];
+    // Relative to the project root of each call.
+    readonly projectFiles: readonly string[];
+  };
+  readonly env: Readonly<Record<string, string>>;
+  readonly node: string;
 }
 
 export function sha256(text: string): string {
@@ -114,10 +132,14 @@ function readLockFile(path: string): {
   }
 }
 
-export function readCompiled(root: string): CompiledPolicy {
+// cache: false never reads or writes the verdict cache, which lives in a user-writable directory.
+export function readCompiled(
+  root: string,
+  options: { readonly cache?: boolean } = {},
+): CompiledPolicy {
   const policyPath = join(root, POLICY_FILE);
   const files = [policyPath, join(root, LOCK_FILE)];
-  const before = stampOf(files);
+  const before = options.cache === false ? null : stampOf(files);
   const text = readFileSync(policyPath, "utf8");
   const lock = readLockFile(files[1]!);
   const entry = lock.outputs?.find((output) => output.path === POLICY_FILE);

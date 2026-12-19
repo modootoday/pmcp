@@ -12,7 +12,7 @@ export type Runner = (
 ) => RunResult;
 export type Status = "ok" | "fail" | "warn" | "skip";
 export interface Finding {
-  readonly tool: Tool | "project";
+  readonly tool: Tool | "project" | "system";
   readonly check: string;
   readonly status: Status;
   readonly detail?: string;

@@ -330,7 +330,17 @@ pmcp doctor
 pmcp doctor --memory
 ```
 
-Inspect native configuration and prerequisites, including [native hook entries pmcp does not own](hooks.md#native-hook-entries-pmcp-does-not-own), which `project --check` also checks. The optional memory report shows enabled state and paths; it does not read memory contents or synchronize personal memory. [Doctor scope and runtime compatibility](project-configuration.md).
+Inspect native configuration and prerequisites, including [native hook entries pmcp does not own](hooks.md#native-hook-entries-pmcp-does-not-own), which `project --check` also checks. The optional memory report shows enabled state and paths; it does not read memory contents or synchronize personal memory. [Doctor scope and runtime compatibility](project-configuration.md). It also reports the [system tier](hooks.md#security-boundaries): absent, or present with the sha256 of its policy when `hook.mjs` and `policy.json` match the install manifest, the managed files hold managed-only hooks and a blocking tool hook, the hook's `node` is root's, and every file and directory under `/etc/pmcp`, `/etc/claude-code` and `/etc/codex` is owned by root and writable by no one else, and "no system tier" with the reason otherwise. With a valid tier it says whether the project hooks are redundant (managed-only mode skips them), and the features table gains a `mode` column: the mode each guard has with the floor merged in, and the tier that set it.
+
+## system
+
+```sh
+pmcp system render --out ./system-tier [--config <pmcp.toml>]
+sudo pmcp system install ./system-tier --dry-run
+sudo pmcp system install ./system-tier --expect <digest>
+```
+
+`render` compiles the [`[system]` table](hooks.md#system) into `<out>/etc/...`, the same paths it will have under `/etc`: the floor policy, the self-contained hook and the Claude Code and Codex managed files. It writes nothing outside `--out`, the same table always renders the same bytes, and it prints the sha256 of each file and the digest of the whole render (the sha256 of the manifest install would write). `install` copies a render into `/etc` as root: it prints the diff first (the hook as a sha256 change) and the render's digest, then refuses without `--expect`, or when the digest differs from it, when a file it would replace was not written by it or changed since, or when the hook's `node` or a directory above it is not root's or is writable by group or others. It writes every file root-owned `0644` in `0755` directories, records the new manifest as `/etc/pmcp/manifest.next.json`, swaps the files in only once all are staged and writes `/etc/pmcp/manifest.json` last; an install stopped part way is finished by the next. `--dry-run` prints the diff and the digest and writes nothing. It exits 1 when run by anyone but root or when it refuses, and writes nothing then.
 
 ## validate
 

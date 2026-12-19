@@ -63,7 +63,7 @@ describe("native hook entries pmcp does not own", () => {
       root,
       ".claude/settings.json",
       hooks("PreToolUse", [
-        'node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude before_tool',
+        'node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude before_tool || exit 2',
         '"$CLAUDE_PROJECT_DIR"/tools/ok.sh',
         "tools/missing.sh --flag",
         "$CLAUDE_PROJECT_DIR/tools/noexec.sh",

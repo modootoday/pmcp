@@ -1,0 +1,69 @@
+{
+  "contract": 2,
+  "targets": [
+    "claude",
+    "codex"
+  ],
+  "log": {
+    "enabled": true,
+    "level": "info",
+    "components": {},
+    "maxFileMb": 20,
+    "keepDays": 14,
+    "redact": [
+      "secret_values",
+      "prompt_text",
+      "env_values"
+    ]
+  },
+  "sessions": {
+    "staleMs": 1800000,
+    "keepBroadcasts": 10
+  },
+  "guards": [
+    {
+      "id": "git.stage_all",
+      "mode": "deny",
+      "options": {}
+    },
+    {
+      "id": "shell.in_place_edit",
+      "mode": "deny",
+      "options": {}
+    }
+  ],
+  "custom": [],
+  "lowering": {
+    "codex": {
+      "ask": "deny"
+    }
+  },
+  "system": {
+    "protect": {
+      "files": [
+        "/rec/home/agent/.claude.json",
+        "/rec/home/agent/.claude/settings.json",
+        "/rec/home/agent/.claude/settings.local.json",
+        "/rec/home/agent/.codex/config.toml",
+        "/rec/home/agent/.codex/hooks.json"
+      ],
+      "trees": [
+        "/rec/home/agent/.claude/plugins",
+        "/etc/pmcp",
+        "/etc/claude-code",
+        "/etc/codex"
+      ],
+      "projectFiles": [
+        ".mcp.json"
+      ]
+    },
+    "env": {
+      "HOME": "/rec/home/agent",
+      "LANG": "C.UTF-8",
+      "LC_ALL": "C.UTF-8",
+      "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      "TZ": "UTC"
+    },
+    "node": "/usr/bin/node"
+  }
+}

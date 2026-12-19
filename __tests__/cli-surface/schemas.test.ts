@@ -205,6 +205,7 @@ it("keeps the doctor schema's runtimes equal to the ones doctor checks", () => {
   expect(doctor.findings.items.properties.tool.enum).toEqual([
     ...TOOLS,
     "project",
+    "system",
   ]);
   expect(doctor.features.items.properties.cells.required).toEqual(RUNTIME_IDS);
 });
@@ -213,4 +214,48 @@ it("keeps the export schema's runtimes equal to the ones export accepts", () => 
   expect(
     document.schemas["marketplace-export"].properties.runtime.enum,
   ).toEqual(NATIVE_PLUGIN_RUNTIMES);
+});
+
+it("validates doctor --json for antigravity-only config without [system] and with system mode rows", async (t) => {
+  const { root, run } = fixture(
+    t,
+    '[targets]\ntools = ["antigravity"]\n[hooks]\ntargets = ["antigravity"]\n[hooks.guards.shell.heredoc]\n',
+  );
+  const projected = await run("project");
+  expect(projected.code).toBe(0);
+  const doc = await run("doctor", "--json");
+  expect(doc.code).toBe(0);
+  const envelope = JSON.parse(doc.out);
+  expect(validate("envelope", envelope)).toEqual([]);
+  expect(validate("doctor", envelope.data)).toEqual([]);
+  expect(
+    (envelope.data.findings as { tool: string; status: string }[]).some(
+      (f) => f.tool === "system" && ["ok", "skip", "warn"].includes(f.status),
+    ),
+  ).toBe(true);
+  expect(
+    validate("doctor", {
+      findings: [{ tool: "system", check: "system tier", status: "ok" }],
+      features: [
+        {
+          feature: "git.stage_all",
+          enabled: "system",
+          mode: "deny (system)",
+          projected: "-",
+          claude: "measured",
+          codex: "measured",
+          codexTrust: "-",
+          cells: {
+            claude: "measured",
+            codex: "measured",
+            gemini: "measured",
+            antigravity: "measured",
+            grok: "measured",
+            opencode: "measured",
+          },
+        },
+      ],
+    }),
+  ).toEqual([]);
+  expect(root).toBeTruthy();
 });

@@ -56,6 +56,23 @@ it: a lease-wrapped install (<code>pmcp heavy</code>) only warns about an unknow
 <code>[host.lease]</code> key from 0.30.1 on, and any other place still refuses one. From 0.32.0
 on, a refused key in a checkout whose <code>package.json</code> pins a newer pmcp than the one
 running says so and names the install to run.</p>
+<h2 id="from-048-to-049">From 0.48 to 0.49</h2>
+<p><strong>A system tier.</strong> Nothing changes until you install it: the project hooks keep working as
+before and stay what they were, a speed bump. To make the guards hold against the session&#39;s
+own user, add a <code>[system]</code> table, render it with <code>pmcp system render --out &lt;dir&gt;</code>, review
+the files and install them as root with <code>sudo pmcp system install &lt;dir&gt; --expect &lt;digest&gt;</code>,
+passing the digest render printed (see
+<a href="/hooks/#security-boundaries">Security boundaries</a> and
+<a href="/commands/#system"><code>pmcp system</code></a>). The install turns on managed-only hooks in Claude
+Code and Codex, so after it the project hooks no longer run: the system hook reads the
+project&#39;s verified <code>policy.json</code> instead and adds its guards to the floor. Check the result
+with <code>pmcp doctor</code>, which reports the tier and whether every file under it is root-owned.</p>
+<p><strong>Hook command lines changed.</strong> The Codex, Gemini, Antigravity and Grok entries now walk up
+to the bundle rather than to <code>pmcp.toml</code>, so <code>pmcp project</code> rewrites them; Codex asks you to
+review its hooks again before it runs them.</p>
+<p><strong>Bundle guard.</strong> <code>git clean</code> is refused over a tree holding the bundle only with <code>-x</code> or
+<code>-X</code>, and <code>git stash</code> only with <code>-a</code>; <code>-u</code> and a plain <code>clean -fd</code> pass again. A script named
+<code>pmcp</code> that is not the installed pmcp is judged like any other script.</p>
 <h2 id="from-046-to-047">From 0.46 to 0.47</h2>
 <p><strong><code>escalate_to</code> takes an alias.</strong> Besides a role name, <code>[sessions.mailbox]</code> <code>escalate_to</code>
 accepts <code>role:&lt;name&gt;</code> or <code>alias:&lt;name&gt;</code>. A role is held only by a subagent of that type, so a

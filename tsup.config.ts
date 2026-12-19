@@ -92,8 +92,12 @@ export default defineConfig({
       sourcemap: true,
       logLevel: "warning",
     });
+    // system-hook becomes /etc/pmcp/hook.mjs: one file, run without a loader or compile cache.
     await build({
-      entryPoints: { "hook-body": "src/hooks/entry.ts" },
+      entryPoints: {
+        "hook-body": "src/hooks/entry.ts",
+        "system-hook": "src/hooks/system-entry.ts",
+      },
       outdir: "dist",
       bundle: true,
       format: "esm",

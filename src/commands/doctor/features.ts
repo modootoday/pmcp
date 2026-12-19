@@ -12,9 +12,11 @@ export function printFeatures(ui: Ui, rows: readonly FeatureRow[]): void {
       !ALWAYS.includes(id) &&
       rows.some((row) => (row.cells?.[id] ?? "-") !== "-"),
   );
+  const withMode = rows.some((row) => row.mode !== undefined);
   const columns = [
     "feature",
     "enabled",
+    ...(withMode ? ["mode"] : []),
     "projected",
     "claude",
     "codex",
@@ -24,6 +26,7 @@ export function printFeatures(ui: Ui, rows: readonly FeatureRow[]): void {
   const cells = rows.map((row) => [
     row.feature,
     row.enabled,
+    ...(withMode ? [row.mode ?? "-"] : []),
     row.projected,
     row.claude,
     row.codex,

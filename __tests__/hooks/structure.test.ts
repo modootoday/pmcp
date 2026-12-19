@@ -45,35 +45,38 @@ describe("hook layering", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("bundles the hook without zod, smol-toml, yaml or the MCP server", async () => {
-    const result = await build({
-      entryPoints: [join(ROOT, "src/hooks/entry.ts")],
-      bundle: true,
-      platform: "node",
-      format: "esm",
-      write: false,
-      metafile: true,
-      logLevel: "silent",
-    });
-    const inputs = Object.keys(result.metafile.inputs);
-    expect(
-      inputs.filter((path) =>
-        /node_modules|zod|smol-toml|yaml|modelcontextprotocol/u.test(path),
-      ),
-    ).toEqual([]);
-    expect(
-      inputs.filter(
-        (path) => !/^src\/(hooks|logging|sessions|git)\//u.test(path),
-      ),
-    ).toEqual([]);
-    expect(
-      inputs.filter((path) =>
-        /^src\/(sessions\/(cli|status)|logging\/(cli|query)|hooks\/compile[./]|git\/(cli|config|setup|mainline))/u.test(
-          path,
+  it.each(["src/hooks/entry.ts", "src/hooks/system-entry.ts"])(
+    "bundles %s without zod, smol-toml, yaml or the MCP server",
+    async (entry) => {
+      const result = await build({
+        entryPoints: [join(ROOT, entry)],
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        write: false,
+        metafile: true,
+        logLevel: "silent",
+      });
+      const inputs = Object.keys(result.metafile.inputs);
+      expect(
+        inputs.filter((path) =>
+          /node_modules|zod|smol-toml|yaml|modelcontextprotocol/u.test(path),
         ),
-      ),
-    ).toEqual([]);
-  });
+      ).toEqual([]);
+      expect(
+        inputs.filter(
+          (path) => !/^src\/(hooks|logging|sessions|git)\//u.test(path),
+        ),
+      ).toEqual([]);
+      expect(
+        inputs.filter((path) =>
+          /^src\/(sessions\/(cli|status)|logging\/(cli|query)|hooks\/compile[./]|git\/(cli|config|setup|mainline))/u.test(
+            path,
+          ),
+        ),
+      ).toEqual([]);
+    },
+  );
 
   it("keeps logging and the contract free of imports from the rest of pmcp", () => {
     const offenders = [

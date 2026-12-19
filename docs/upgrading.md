@@ -15,6 +15,27 @@ it: a lease-wrapped install (`pmcp heavy`) only warns about an unknown top-level
 on, a refused key in a checkout whose `package.json` pins a newer pmcp than the one
 running says so and names the install to run.
 
+## From 0.48 to 0.49
+
+**A system tier.** Nothing changes until you install it: the project hooks keep working as
+before and stay what they were, a speed bump. To make the guards hold against the session's
+own user, add a `[system]` table, render it with `pmcp system render --out <dir>`, review
+the files and install them as root with `sudo pmcp system install <dir> --expect <digest>`,
+passing the digest render printed (see
+[Security boundaries](hooks.md#security-boundaries) and
+[`pmcp system`](commands.md#system)). The install turns on managed-only hooks in Claude
+Code and Codex, so after it the project hooks no longer run: the system hook reads the
+project's verified `policy.json` instead and adds its guards to the floor. Check the result
+with `pmcp doctor`, which reports the tier and whether every file under it is root-owned.
+
+**Hook command lines changed.** The Codex, Gemini, Antigravity and Grok entries now walk up
+to the bundle rather than to `pmcp.toml`, so `pmcp project` rewrites them; Codex asks you to
+review its hooks again before it runs them.
+
+**Bundle guard.** `git clean` is refused over a tree holding the bundle only with `-x` or
+`-X`, and `git stash` only with `-a`; `-u` and a plain `clean -fd` pass again. A script named
+`pmcp` that is not the installed pmcp is judged like any other script.
+
 ## From 0.46 to 0.47
 
 **`escalate_to` takes an alias.** Besides a role name, `[sessions.mailbox]` `escalate_to`

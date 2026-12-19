@@ -27,6 +27,7 @@ import { ownersSpec } from "./specs/owners.js";
 import { logsSpec } from "./specs/logs.js";
 import { mcpSpec } from "./specs/mcp.js";
 import { sessionsSpec } from "./specs/sessions.js";
+import { systemSpec } from "./specs/system.js";
 import { statusSpec, initSpec, hooksSpec } from "./specs/inspection.js";
 
 export const COMMANDS: readonly CommandEntry[] = [
@@ -96,6 +97,10 @@ export const COMMANDS: readonly CommandEntry[] = [
     load: async () => (await import("./owners.js")).ownersCommand,
   },
   { ...mcpSpec, load: async () => (await import("./mcp.js")).mcpCommand },
+  {
+    ...systemSpec,
+    load: async () => (await import("./system.js")).systemCommand,
+  },
   {
     ...validateSpec,
     load: async () => (await import("./validate.js")).validateCommand,

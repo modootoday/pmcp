@@ -8,6 +8,8 @@ import { memoryFindings } from "../project/memory.js";
 import { TOOLS, type Tool } from "../project/tools.js";
 import { specFrom } from "./project/spec-from.js";
 import { printFeatures } from "./doctor/features.js";
+import { systemFindings } from "./doctor/system.js";
+import { systemTierState } from "../system/index.js";
 import { doctorSpec } from "./specs/project.js";
 
 const MARKS: Record<Finding["status"], string> = {
@@ -49,8 +51,14 @@ export const doctorCommand: Command = {
       project(spec, { check: false });
       findings = doctor(spec, options);
     }
+    const tier = systemTierState();
+    if (!context.args.flags.has("memory"))
+      findings = [...findings, ...systemFindings(tier, !!spec.hookBundle)];
     // Limit the feature table to hook-enabled projects to preserve older doctor output.
-    const features = spec.hookBundle ? featureRows(spec, options) : [];
+    const floor = tier.valid && tier.floor ? { floor: tier.floor } : {};
+    const features = spec.hookBundle
+      ? featureRows(spec, { ...options, ...floor })
+      : [];
     if (context.args.flags.has("json")) {
       const extra = features.length > 0 ? { features } : {};
       context.ui.data(`${JSON.stringify({ findings, ...extra }, null, 2)}\n`);

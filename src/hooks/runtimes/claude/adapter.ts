@@ -1,6 +1,7 @@
+import { failureCall } from "../failure-call.js";
 import type { RuntimeAdapter } from "../types.js";
 import { capabilities } from "./capabilities.js";
-import { NATIVE_EVENTS, matcherFor } from "./events.js";
+import { NATIVE_EVENTS, matcherFor, TOOL_KINDS } from "./events.js";
 import { render, verdict } from "./output.js";
 import { normalize } from "./payload.js";
 import { project, SETTINGS_FILE } from "./projection.js";
@@ -10,6 +11,15 @@ const TOOL_EVENTS = new Set(["before_tool", "after_tool"]);
 
 export const claude: RuntimeAdapter = {
   id: "claude",
+  failureCall: failureCall(
+    {
+      tool: ["tool_name"],
+      command: ["tool_input.command"],
+      cwd: ["cwd"],
+      paths: ["tool_input.file_path", "tool_input.notebook_path"],
+    },
+    TOOL_KINDS,
+  ),
   synthetic,
   capabilities,
   bindings(event, tools, timeoutSec) {

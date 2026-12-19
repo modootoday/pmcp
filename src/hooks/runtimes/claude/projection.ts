@@ -4,8 +4,11 @@ import type { FileEdit, HookProjection } from "../types.js";
 export const SETTINGS_FILE = ".claude/settings.json";
 
 // Use CLAUDE_PROJECT_DIR so nested working directories resolve the same projected bundle.
+// Claude reads exit 1 as a pass, so a tool call whose hook cannot start exits 2 and is refused;
+// other events keep node's code, as a refused Stop would keep the session from stopping.
 export function command(event: string): string {
-  return `node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude ${event}`;
+  const run = `node "$CLAUDE_PROJECT_DIR/.agents/pmcp-hooks/hook.mjs" claude ${event}`;
+  return event === "before_tool" ? `${run} || exit 2` : run;
 }
 
 export function project(plan: HookProjection): FileEdit[] {
