@@ -350,12 +350,13 @@ function namesInFile(path: string, set: Guarded): boolean {
   }
 }
 
-const BUN_CWD_FLAGS = new Set(["--cwd", "-c"]);
+const BUN_CWD_FLAGS = new Set(["--cwd"]);
 const BUN_PRELOAD_FLAGS = new Set(["--preload", "-r"]);
 const BUN_VALUE_FLAGS = new Set([
+  "--config",
+  "-c",
   "--env-file",
   "--tsconfig-override",
-  "--config",
   "--filter",
 ]);
 const EVAL_FLAG = /^-(?:[ep]|-(?:eval|print))(?:=|$)/u;
@@ -406,6 +407,31 @@ function findPackageJson(start: string): string | null {
     if (parent === current) return null;
     current = parent;
   }
+}
+
+function judgePackageScript(
+  target: string,
+  effectiveDir: string,
+  set: Guarded,
+  depth: number,
+): boolean {
+  const pkg = findPackageJson(effectiveDir);
+  if (!pkg) return spells(target, set);
+  let scripts: Record<string, unknown> | undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(pkg, "utf8")) as {
+      scripts?: Record<string, unknown>;
+    };
+    scripts = parsed.scripts;
+  } catch {
+    return true;
+  }
+  const scriptCmd = scripts?.[target];
+  if (typeof scriptCmd !== "string") return spells(target, set);
+  if (depth >= MAX_NESTING) return true;
+  const read = readScript(scriptCmd);
+  if ("error" in read) return spells(scriptCmd, set);
+  return judge(read, dirname(pkg), set, depth + 1);
 }
 
 function judgeBun(
@@ -465,25 +491,17 @@ function judgeBun(
     const target = positional[1];
     if (!target) return false;
     const path = expandPath(effectiveDir, target);
-    if (exists(path)) return namesInFile(path, set);
-    const pkg = findPackageJson(effectiveDir);
-    if (!pkg) return spells(target, set);
-    let scripts: Record<string, unknown> | undefined;
-    try {
-      const parsed = JSON.parse(readFileSync(pkg, "utf8")) as {
-        scripts?: Record<string, unknown>;
-      };
-      scripts = parsed.scripts;
-    } catch {
-      return true;
-    }
-    const scriptCmd = scripts?.[target];
-    if (typeof scriptCmd !== "string") return spells(target, set);
-    if (depth >= MAX_NESTING) return true;
-    const read = readScript(scriptCmd);
-    if ("error" in read) return spells(scriptCmd, set);
-    return judge(read, dirname(pkg), set, depth + 1);
+    return exists(path)
+      ? namesInFile(path, set)
+      : judgePackageScript(target, effectiveDir, set, depth);
   }
+  if (
+    !hasEval &&
+    positional[0] &&
+    !exists(expandPath(effectiveDir, positional[0])) &&
+    judgePackageScript(positional[0], effectiveDir, set, depth)
+  )
+    return true;
   for (const word of positional) {
     const path = expandPath(effectiveDir, word);
     if (exists(path) ? namesInFile(path, set) : spells(word, set)) return true;

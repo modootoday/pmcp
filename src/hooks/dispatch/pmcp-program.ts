@@ -36,9 +36,8 @@ function isInstalledPmcp(
   dir?: string,
   roots: readonly string[] = [],
 ): boolean {
-  if (INSTALLED_PATHS.some((rel) => word === rel || word === `./${rel}`))
-    return true;
-  if (dir === undefined || roots.length === 0) return false;
+  if (dir === undefined || roots.length === 0)
+    return INSTALLED_PATHS.some((rel) => word === rel || word === `./${rel}`);
   const resolved = resolve(dir, word);
   const realTarget = real(resolved);
   for (const root of roots) {

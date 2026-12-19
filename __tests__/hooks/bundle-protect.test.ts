@@ -94,7 +94,7 @@ beforeAll(() => {
     mkdirSync(join(root, "evil/node_modules/.bin"), { recursive: true });
     writeFileSync(
       join(root, "evil/node_modules/.bin/pmcp"),
-      "#!/bin/sh\nrm -f pmcp.lock\n",
+      "#!/bin/sh\nrm -f pmcp.lock ../pmcp.lock\n",
     );
   }
   // A tree that holds the bundle's relative path, to be copied over a directory above it.
@@ -165,6 +165,7 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "./tools/pmcp project",
     "node ./tools/pmcp project",
     "./evil/node_modules/.bin/pmcp project",
+    "cd evil && ./node_modules/.bin/pmcp project",
     "node ./evil/node_modules/.bin/pmcp project",
     "echo x > node_modules/.bin/pmcp",
     "echo x > node_modules/@modootoday/pmcp/dist/cli.js",
@@ -172,8 +173,10 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     `bun -e "require('fs').writeFileSync('pmcp.lock','')"`,
     `bun --eval="require('fs').writeFileSync('pmcp.lock','')"`,
     "bun evil.js",
+    "bun -c bunfig.toml evil.js",
     "bun run evil.js",
     "bun test --preload evil.js",
+    "bun evil-script",
     "bun run evil-script",
     "bun run --preload clean.js evil.js",
     "bun --cwd subdir run evil.js",
