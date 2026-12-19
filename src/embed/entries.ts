@@ -1,4 +1,4 @@
-import type { Embedder } from "../find.js";
+import { splitPositiveDescription, type Embedder } from "../find.js";
 export async function encodeEntries(
   embedder: Embedder,
   entries: readonly {
@@ -31,13 +31,15 @@ export async function encodeEntries(
   const passage = (text: string) =>
     embedder.embedPassage ? embedder.embedPassage(text) : embedder.embed(text);
   for (const entry of entries) {
-    const hash = describeHash(entry.description);
+    const { positive } = splitPositiveDescription(entry.description);
+    const text = positive || entry.description;
+    const hash = describeHash(text);
     const kept = previous.get(entry.name);
     if (kept && kept.hash === hash) {
       out.set(entry.name, kept);
       continue;
     }
-    out.set(entry.name, { hash, vector: await passage(entry.description) });
+    out.set(entry.name, { hash, vector: await passage(text) });
   }
   return out;
 }
