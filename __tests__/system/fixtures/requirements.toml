@@ -11,20 +11,20 @@ managed_dir = "/etc/pmcp"
 
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex session_start"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex session_start"
 
 [[hooks.UserPromptSubmit]]
 
 [[hooks.UserPromptSubmit.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex prompt"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex prompt"
 
 [[hooks.PreToolUse]]
 matcher = ".*"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex before_tool"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex before_tool"
 onFailure = "block"
 
 [[hooks.PostToolUse]]
@@ -32,19 +32,19 @@ matcher = ".*"
 
 [[hooks.PostToolUse.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex after_tool"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex after_tool"
 
 [[hooks.Stop]]
 
 [[hooks.Stop.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex stop"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex stop"
 
 [[hooks.SessionEnd]]
 
 [[hooks.SessionEnd.hooks]]
 type = "command"
-command = "/usr/bin/env -i HOME=/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex session_end"
+command = "/usr/bin/env -i HOME=/rec/home/agent LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin TZ=UTC /usr/bin/node /etc/pmcp/hook.mjs codex session_end"
 
 [mcp_servers]
 

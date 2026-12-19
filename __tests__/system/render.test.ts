@@ -18,7 +18,7 @@ import { readSystemSettings } from "../../src/system/settings.js";
 const GOLDEN = join(import.meta.dirname, "fixtures");
 
 const SAMPLE = {
-  home: "/home/agent",
+  home: "/rec/home/agent",
   enabled_plugins: ["model-router@tools", "fleet@tools"],
   mcp_servers: {
     docs: { url: "https://mcp.example.com/docs" },
@@ -60,7 +60,7 @@ describe("pmcp system render", () => {
     expect(claude.allowManagedHooksOnly).toBe(true);
     expect(claude.permissions.disableBypassPermissionsMode).toBe("disable");
     expect(claude.env.PATH).toMatch(/^\//u);
-    expect(claude.env.HOME).toBe("/home/agent");
+    expect(claude.env.HOME).toBe("/rec/home/agent");
     expect(claude.enabledPlugins).toEqual({
       "fleet@tools": true,
       "model-router@tools": true,
@@ -84,10 +84,10 @@ describe("pmcp system render", () => {
     expect(commands.length).toBeGreaterThan(0);
     for (const command of commands)
       expect(command).toMatch(
-        /^"command": "\/usr\/bin\/env -i HOME=\/home\/agent LANG=C\.UTF-8 LC_ALL=C\.UTF-8 PATH=\/\S+ TZ=UTC \/usr\/bin\/node \/etc\/pmcp\/hook\.mjs claude [a-z_]+"$/u,
+        /^"command": "\/usr\/bin\/env -i HOME=\/rec\/home\/agent LANG=C\.UTF-8 LC_ALL=C\.UTF-8 PATH=\/\S+ TZ=UTC \/usr\/bin\/node \/etc\/pmcp\/hook\.mjs claude [a-z_]+"$/u,
       );
     const codex = rendered("/etc/codex/requirements.toml");
-    expect(codex).toContain('command = "/usr/bin/env -i HOME=/home/agent ');
+    expect(codex).toContain('command = "/usr/bin/env -i HOME=/rec/home/agent ');
   });
 
   it("clears the variables that run code in the agents' shells", () => {

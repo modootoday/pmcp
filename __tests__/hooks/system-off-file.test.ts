@@ -61,10 +61,10 @@ describe("the system hook environment", () => {
   it("keeps only the floor's variables", () => {
     const env: NodeJS.ProcessEnv = {
       OPENSSL_CONF: "/tmp/evil.cnf",
-      PATH: "/home/agent/bin",
+      PATH: "/rec/home/agent/bin",
       HOME: "/elsewhere",
     };
-    pinEnvironment(env, { HOME: "/home/agent", PATH: "/usr/bin:/bin" });
-    expect(env).toEqual({ HOME: "/home/agent", PATH: "/usr/bin:/bin" });
+    pinEnvironment(env, { HOME: "/rec/home/agent", PATH: "/usr/bin:/bin" });
+    expect(env).toEqual({ HOME: "/rec/home/agent", PATH: "/usr/bin:/bin" });
   });
 });

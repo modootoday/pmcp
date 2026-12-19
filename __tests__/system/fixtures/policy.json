@@ -41,14 +41,14 @@
   "system": {
     "protect": {
       "files": [
-        "/home/agent/.claude.json",
-        "/home/agent/.claude/settings.json",
-        "/home/agent/.claude/settings.local.json",
-        "/home/agent/.codex/config.toml",
-        "/home/agent/.codex/hooks.json"
+        "/rec/home/agent/.claude.json",
+        "/rec/home/agent/.claude/settings.json",
+        "/rec/home/agent/.claude/settings.local.json",
+        "/rec/home/agent/.codex/config.toml",
+        "/rec/home/agent/.codex/hooks.json"
       ],
       "trees": [
-        "/home/agent/.claude/plugins",
+        "/rec/home/agent/.claude/plugins",
         "/etc/pmcp",
         "/etc/claude-code",
         "/etc/codex"
@@ -58,7 +58,7 @@
       ]
     },
     "env": {
-      "HOME": "/home/agent",
+      "HOME": "/rec/home/agent",
       "LANG": "C.UTF-8",
       "LC_ALL": "C.UTF-8",
       "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
