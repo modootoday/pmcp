@@ -172,7 +172,11 @@ function notForSlugPenalty(
   if (ownLower.length >= 4 && lowerIntent.includes(ownLower)) return 0;
   const tokens = notFor.toLowerCase().split(/[^a-z0-9-]+/);
   for (const raw of tokens) {
-    const slug = raw.replace(/^-+|-+$/g, "");
+    let start = 0;
+    let end = raw.length;
+    while (start < end && raw[start] === "-") start += 1;
+    while (end > start && raw[end - 1] === "-") end -= 1;
+    const slug = raw.slice(start, end);
     if (
       slug.includes("-") &&
       slug !== ownLower &&
