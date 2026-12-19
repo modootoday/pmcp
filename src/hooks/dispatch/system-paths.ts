@@ -40,6 +40,10 @@ export function protectSystemPaths(
 ): Decision {
   if (!system || input.event !== "before_tool" || !input.tool) return {};
   const { trees, projectFiles } = system.protect;
+  const files = [
+    ...system.protect.files,
+    ...projectFiles.map((file) => join(input.projectRoot, file)),
+  ];
   const spellings = [
     ...[...system.protect.files, ...trees].map(spellingOf),
     ...projectFiles,
@@ -47,19 +51,8 @@ export function protectSystemPaths(
       [...RUNTIME_WRITERS[program]!].map((sub) => `${program} ${sub}`),
     ),
   ];
-  const systemSet = guardedPaths(system.protect.files, trees, spellings, true);
-  // Project files live in the checkout itself, so repo-wide git/archive actions there are not writes into them.
-  const projectSet = guardedPaths(
-    projectFiles.map((file) => join(input.projectRoot, file)),
-    [],
-    projectFiles,
-    false,
-  );
-  if (
-    runsRuntimeWriter(input) ||
-    touches(input, systemSet) ||
-    touches(input, projectSet)
-  )
+  const set = guardedPaths(files, trees, spellings);
+  if (runsRuntimeWriter(input) || touches(input, set))
     return { verdict: "deny", reason: REASON };
   return {};
 }

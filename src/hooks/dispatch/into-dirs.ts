@@ -3,11 +3,13 @@ import { basename, isAbsolute, join } from "node:path";
 import type { ShellStep } from "../contract.js";
 import { gitCall } from "../shell/classify.js";
 
-// Git subcommands that leave the files of the tree they run in as they were.
+// Git subcommands that leave the working-tree files they run in as they were.
 const GIT_READERS = new Set([
   "",
+  "add",
   "blame",
   "cat-file",
+  "commit",
   "describe",
   "diff",
   "for-each-ref",
@@ -17,6 +19,7 @@ const GIT_READERS = new Set([
   "ls-files",
   "ls-remote",
   "ls-tree",
+  "push",
   "reflog",
   "rev-list",
   "rev-parse",

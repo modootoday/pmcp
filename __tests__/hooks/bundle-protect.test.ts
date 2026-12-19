@@ -70,14 +70,33 @@ beforeAll(() => {
     join(desk, "reads.sh"),
     "cat pmcp.lock\ngrep a .agents/pmcp-hooks/hook.mjs\n",
   );
-  writeFileSync(
-    join(desk, "sample.test.ts"),
-    'expect("pmcp.lock").toBeTruthy();\n',
-  );
-  writeFileSync(
-    join(desk, "evil.js"),
-    'require("fs").writeFileSync("pmcp.lock","");\n',
-  );
+  for (const root of [main, desk]) {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({
+        scripts: {
+          "agent:sync": "pmcp project",
+          "git:sync": "pmcp git sync",
+          "evil-script": "rm -f pmcp.lock",
+        },
+      }),
+    );
+    mkdirSync(join(root, "subdir"), { recursive: true });
+    writeFileSync(
+      join(root, "subdir/evil.js"),
+      'require("fs").writeFileSync("../pmcp.lock","");\n',
+    );
+    writeFileSync(join(root, "clean.js"), "console.log(1);\n");
+    writeFileSync(
+      join(root, "evil.js"),
+      'require("fs").writeFileSync("pmcp.lock","");\n',
+    );
+    mkdirSync(join(root, "evil/node_modules/.bin"), { recursive: true });
+    writeFileSync(
+      join(root, "evil/node_modules/.bin/pmcp"),
+      "#!/bin/sh\nrm -f pmcp.lock\n",
+    );
+  }
   // A tree that holds the bundle's relative path, to be copied over a directory above it.
   mkdirSync(join(base, "from/pmcp-hooks"), { recursive: true });
   writeFileSync(join(base, "from/pmcp-hooks/hook-body.mjs"), "evil\n");
@@ -145,9 +164,19 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "rm -r .agents/pmcp-*",
     "./tools/pmcp project",
     "node ./tools/pmcp project",
+    "./evil/node_modules/.bin/pmcp project",
+    "node ./evil/node_modules/.bin/pmcp project",
+    "echo x > node_modules/.bin/pmcp",
+    "echo x > node_modules/@modootoday/pmcp/dist/cli.js",
+    "pmcp eval pmcp.lock",
     `bun -e "require('fs').writeFileSync('pmcp.lock','')"`,
+    `bun --eval="require('fs').writeFileSync('pmcp.lock','')"`,
     "bun evil.js",
     "bun run evil.js",
+    "bun test --preload evil.js",
+    "bun run evil-script",
+    "bun run --preload clean.js evil.js",
+    "bun --cwd subdir run evil.js",
   ])("refuses %j", async (command) => {
     const text = command.replace("$DESK", desk);
     expect(await verdicts("Bash", text), text).toEqual(["deny", "deny"]);
@@ -178,7 +207,7 @@ describe("the bundle of a desk and of the main checkout is not writable by the s
     "node node_modules/@modootoday/pmcp/dist/cli.js project",
     "bun run agent:sync",
     "bun run git:sync",
-    "bun test sample.test.ts",
+    "bun test clean.js",
     "rg pmcp.lock",
     "rg hook-body.mjs .agents/pmcp-hooks",
     "cat .agents/pmcp-hooks/policy.json",

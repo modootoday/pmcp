@@ -34,7 +34,14 @@ import { wholeTreeTarget } from "./whole-tree.js";
 // (symlinks followed) to a bundle file or directory, given to a program that does not only read.
 const REASON =
   "The hook bundle and pmcp.lock are written by pmcp project; a session may not change or remove them.";
-const FILES = [HOOK_BODY_FILE, HOOK_FILE, POLICY_FILE, LOCK_FILE];
+const FILES = [
+  HOOK_BODY_FILE,
+  HOOK_FILE,
+  POLICY_FILE,
+  LOCK_FILE,
+  "node_modules/.bin/pmcp",
+  "node_modules/@modootoday/pmcp/dist/cli.js",
+];
 // What an inline script or a script file must not spell out; the bundle directory covers the
 // three files in it.
 const SPELLINGS = [
@@ -142,6 +149,8 @@ export interface Guarded {
   readonly parents: Set<string>;
   // Directories whose every path is guarded.
   readonly trees: Set<string>;
+  // Project roots whose installed pmcp binary/CLI is trusted.
+  readonly roots: readonly string[];
   // What an inline script or a script file must not spell out.
   readonly spellings: readonly string[];
   // Whether an installed pmcp may write the set, as pmcp project writes the bundle.
@@ -185,7 +194,8 @@ function guarded(input: HookInput): Guarded {
   const files = new Set<string>();
   const dirs = new Set<string>();
   const parents = new Set<string>();
-  for (const root of roots(input)) {
+  const checkoutRoots = roots(input);
+  for (const root of checkoutRoots) {
     for (const name of [root, real(root)]) {
       for (const file of FILES) {
         files.add(join(name, file));
@@ -206,6 +216,7 @@ function guarded(input: HookInput): Guarded {
     dirs,
     parents,
     trees: new Set(),
+    roots: checkoutRoots,
     spellings: SPELLINGS,
     trustPmcp: true,
     into: false,
@@ -234,6 +245,7 @@ export function guardedPaths(
     dirs: new Set(),
     parents,
     trees,
+    roots: [],
     spellings,
     trustPmcp: false,
     into,
@@ -338,40 +350,145 @@ function namesInFile(path: string, set: Guarded): boolean {
   }
 }
 
-const BUN_SUBCOMMANDS = new Set([
-  "test",
-  "install",
-  "i",
-  "add",
-  "remove",
-  "rm",
-  "update",
-  "upgrade",
-  "build",
-  "init",
-  "create",
-  "pm",
-  "link",
-  "unlink",
-  "outdated",
-  "audit",
-  "info",
-  "why",
-  "repl",
+const BUN_CWD_FLAGS = new Set(["--cwd", "-c"]);
+const BUN_PRELOAD_FLAGS = new Set(["--preload", "-r"]);
+const BUN_VALUE_FLAGS = new Set([
+  "--env-file",
+  "--tsconfig-override",
+  "--config",
+  "--filter",
 ]);
-const BUN_VALUE_FLAGS = new Set(["--cwd", "--filter", "--config", "-c"]);
+const EVAL_FLAG = /^-(?:[ep]|-(?:eval|print))(?:=|$)/u;
+const KNOWN_PMCP_COMMANDS = new Set([
+  "project",
+  "git",
+  "sessions",
+  "doctor",
+  "status",
+  "skills",
+  "heavy",
+  "validate",
+  "list",
+  "help",
+  "--help",
+  "-h",
+  "--version",
+  "-V",
+]);
 
-function bunTarget(args: readonly string[], start: number): string | undefined {
-  for (let at = start; at < args.length; at += 1) {
+function isKnownPmcpCommand(args: readonly string[]): boolean {
+  for (let at = 0; at < args.length; at += 1) {
     const word = args[at]!;
-    if (BUN_VALUE_FLAGS.has(word)) {
+    if (word === "--config" || word === "-c") {
       at += 1;
       continue;
     }
+    if (word.startsWith("--config=") || word.startsWith("-c=")) continue;
+    if (
+      word === "--help" ||
+      word === "-h" ||
+      word === "--version" ||
+      word === "-V"
+    )
+      return true;
     if (word.startsWith("-")) continue;
-    return word;
+    return KNOWN_PMCP_COMMANDS.has(word);
   }
-  return undefined;
+  return false;
+}
+
+function findPackageJson(start: string): string | null {
+  let current = resolve(start);
+  for (;;) {
+    const candidate = join(current, "package.json");
+    if (exists(candidate)) return candidate;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+function judgeBun(
+  args: readonly string[],
+  dir: string,
+  set: Guarded,
+  depth: number,
+): boolean {
+  let effectiveDir = dir;
+  let hasEval = false;
+  const preloads: string[] = [];
+  const positional: string[] = [];
+  const evalCodes: string[] = [];
+
+  for (let at = 0; at < args.length; at += 1) {
+    const word = args[at]!;
+    if (word === "--") {
+      positional.push(...args.slice(at + 1));
+      break;
+    }
+    const eq = word.indexOf("=");
+    const flag = eq >= 0 ? word.slice(0, eq) : word;
+    const inlineVal = eq >= 0 ? word.slice(eq + 1) : undefined;
+    if (EVAL_FLAG.test(word)) {
+      hasEval = true;
+      if (inlineVal !== undefined) evalCodes.push(inlineVal);
+      else if (at + 1 < args.length) {
+        at += 1;
+        evalCodes.push(args[at]!);
+      }
+      continue;
+    }
+    if (BUN_CWD_FLAGS.has(flag)) {
+      const val = inlineVal ?? args[++at];
+      if (val !== undefined) effectiveDir = expandPath(effectiveDir, val);
+      continue;
+    }
+    if (BUN_PRELOAD_FLAGS.has(flag)) {
+      const val = inlineVal ?? args[++at];
+      if (val !== undefined) preloads.push(val);
+      continue;
+    }
+    if (BUN_VALUE_FLAGS.has(flag)) {
+      if (inlineVal === undefined) at += 1;
+      continue;
+    }
+    if (word.startsWith("-")) continue;
+    positional.push(word);
+  }
+
+  if (evalCodes.some((code) => spells(code, set))) return true;
+  for (const file of preloads) {
+    const path = expandPath(effectiveDir, file);
+    if (exists(path) ? namesInFile(path, set) : spells(file, set)) return true;
+  }
+  if (!hasEval && positional[0] === "run") {
+    const target = positional[1];
+    if (!target) return false;
+    const path = expandPath(effectiveDir, target);
+    if (exists(path)) return namesInFile(path, set);
+    const pkg = findPackageJson(effectiveDir);
+    if (!pkg) return spells(target, set);
+    let scripts: Record<string, unknown> | undefined;
+    try {
+      const parsed = JSON.parse(readFileSync(pkg, "utf8")) as {
+        scripts?: Record<string, unknown>;
+      };
+      scripts = parsed.scripts;
+    } catch {
+      return true;
+    }
+    const scriptCmd = scripts?.[target];
+    if (typeof scriptCmd !== "string") return spells(target, set);
+    if (depth >= MAX_NESTING) return true;
+    const read = readScript(scriptCmd);
+    if ("error" in read) return spells(scriptCmd, set);
+    return judge(read, dirname(pkg), set, depth + 1);
+  }
+  for (const word of positional) {
+    const path = expandPath(effectiveDir, word);
+    if (exists(path) ? namesInFile(path, set) : spells(word, set)) return true;
+  }
+  return false;
 }
 
 // An interpreter writes what its code says: the words that are no file, and the script file
@@ -381,28 +498,20 @@ function interpreted(
   step: ShellStep,
   dir: string,
   set: Guarded,
+  depth: number,
 ): boolean {
   const args = step.argv.slice(1);
   const inPlace = args.some((word) => /^-[A-Za-z]*i/u.test(word));
   if (inPlace && args.some((word) => hits(word, dir, set, false))) return true;
-  if (
-    program === "bun" &&
-    !args.some((word) => /^-(?:[ep]|-(?:eval|print))$/u.test(word))
-  ) {
-    const subIndex = args.findIndex((word) => !word.startsWith("-"));
-    const sub = subIndex >= 0 ? args[subIndex] : undefined;
-    if (sub && BUN_SUBCOMMANDS.has(sub))
-      return args.some((word) => hits(word, dir, set, false));
-    if (sub === "run") {
-      const target = bunTarget(args, subIndex + 1);
-      if (!target) return false;
-      const path = expandPath(dir, target);
-      return exists(path) ? namesInFile(path, set) : spells(target, set);
-    }
-  }
+  if (program === "bun") return judgeBun(args, dir, set, depth);
   let script = true;
   for (const word of args) {
-    if (word.startsWith("-")) continue;
+    if (word.startsWith("-")) {
+      const eq = word.indexOf("=");
+      if (eq >= 0 && EVAL_FLAG.test(word) && spells(word.slice(eq + 1), set))
+        return true;
+      continue;
+    }
     const path = expandPath(dir, word);
     if (!exists(path)) {
       if (spells(word, set)) return true;
@@ -532,7 +641,8 @@ function touchesBundle(
   const program = basename(step.argv[0] ?? "");
   const argv = step.argv;
   if (program === "") return false;
-  if (set.trustPmcp && pmcpArgs(argv) !== undefined) return false;
+  const pmcpSub = set.trustPmcp ? pmcpArgs(argv, dir, set.roots) : undefined;
+  if (pmcpSub !== undefined && isKnownPmcpCommand(pmcpSub)) return false;
   if (runsBundleWriter(step, dir, set, depth)) return true;
   if (set.into && intoDirs(step).some((word) => hits(word, dir, set, true)))
     return true;
@@ -591,7 +701,8 @@ function touchesBundle(
       findWrites(argv) &&
       operands(argv).some((word) => hits(word, dir, set, true))
     );
-  if (INTERPRETERS.has(program)) return interpreted(program, step, dir, set);
+  if (INTERPRETERS.has(program))
+    return interpreted(program, step, dir, set, depth);
   if (READERS.has(program)) return false;
   const down = argv.some((word) => RECURSIVE.test(word));
   return operands(argv).some((word) => hits(word, dir, set, down));

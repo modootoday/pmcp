@@ -120,6 +120,11 @@ describe("the system hook", () => {
       `tar -xf evil.tar -C ${home}`,
       `tar -xf evil.tar -C ${home}/.claude`,
       `unzip evil.zip -d ${plugins}`,
+      "tar -xf evil.tar",
+      "unzip evil.zip",
+      "git pull",
+      "git reset --hard",
+      "git stash pop",
       "echo '{}' > .mcp.json",
     ])
       expect(run(dir, "Bash", command).verdict, command).toBe("deny");
@@ -133,8 +138,6 @@ describe("the system hook", () => {
       "git add src/a.ts",
       'git commit -m "ok"',
       "git push",
-      "git pull",
-      "tar -xf build.tar",
     ])
       expect(run(dir, "Bash", command).verdict, command).not.toBe("deny");
   });
