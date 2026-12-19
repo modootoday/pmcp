@@ -8,12 +8,18 @@ const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
 
 // agy sets no project variable but runs a hook from the directory holding hooks.json, inside
 // the project. Without a project it still names a decision, since agy reads silence as a deny.
+// Only a tool call fails closed when the hook cannot start; other events keep node's code.
 export function command(event: string): string {
   const allow =
     event === "before_tool"
       ? `printf '%s\\n' '{"decision":"allow"}'`
       : undefined;
-  return climbCommand(`node ${HOOK_PATH} antigravity ${event}`, allow);
+  return climbCommand(
+    `node ${HOOK_PATH} antigravity ${event}`,
+    allow,
+    undefined,
+    event === "before_tool",
+  );
 }
 
 // session_start and prompt share PreInvocation, so one entry serves both. Only the "*" matcher

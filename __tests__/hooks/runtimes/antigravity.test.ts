@@ -1,6 +1,11 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { compileHooks } from "../../../src/hooks/compile.js";
+import { command as antigravityCommand } from "../../../src/hooks/runtimes/antigravity/projection.js";
 import { RUNTIMES } from "../../../src/hooks/runtimes/index.js";
 import { compiled, decide, fixture, guard, scratchStore } from "../helpers.js";
 import { policyFamilies } from "./_families.js";
@@ -250,5 +255,33 @@ describe("antigravity adapter on recorded 1.3.3 payloads", () => {
     const before = out.edits.find((edit) => edit.key[1] === "PreToolUse")!;
     expect(before.entries[0]).toMatchObject({ matcher: "*" });
     expect(out.policy?.lowering.antigravity).toEqual({ ask: "deny" });
+  });
+
+  it("fails closed on before_tool when hook.mjs is missing or cannot start, and allows outside a project", (t) => {
+    expect(antigravityCommand("before_tool")).toContain("|| exit 2");
+    for (const event of ["session_start", "prompt", "after_tool", "stop"]) {
+      expect(antigravityCommand(event)).not.toContain("exit 2");
+    }
+
+    const dir = mkdtempSync(join(tmpdir(), "pmcp-agy-failclosed-"));
+    t.onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const outside = spawnSync("sh", ["-c", antigravityCommand("before_tool")], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(outside.status).toBe(0);
+    expect(JSON.parse(outside.stdout)).toEqual({ decision: "allow" });
+
+    writeFileSync(
+      join(dir, "pmcp.lock"),
+      '{"outputs":[{"path":".agents/pmcp-hooks/hook.mjs"}]}\n',
+    );
+    const missing = spawnSync("sh", ["-c", antigravityCommand("before_tool")], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(missing.status).toBe(2);
+    expect(missing.stdout).toBe("");
+    expect(missing.stderr).toContain("pmcp.lock lists it");
   });
 });

@@ -350,3 +350,41 @@ it("finds the repair in a call that a runtime made through another one's project
   ]);
   expect(raw(desk, "claude", payload).status).toBe(0);
 });
+
+it("emits valid antigravity deny/allow JSON on loader failure without failing open", () => {
+  const { desk } = checkouts('["read", "edit-own-worktree"]');
+  rmSync(join(desk, ".agents/pmcp-hooks/hook-body.mjs"));
+
+  const denied = raw(
+    desk,
+    "antigravity",
+    recorded("antigravity", FIXTURES.antigravity.shell, desk, [
+      [ECHO, "rm -rf ."],
+    ]),
+  );
+  expect(denied.status).toBe(2);
+  expect(JSON.parse(denied.stdout)).toEqual({
+    decision: "deny",
+    reason: expect.stringContaining("refused"),
+  });
+
+  const repair = raw(
+    desk,
+    "antigravity",
+    recorded("antigravity", FIXTURES.antigravity.shell, desk, [
+      [ECHO, "pmcp project"],
+    ]),
+  );
+  expect(repair.status).toBe(0);
+  expect(JSON.parse(repair.stdout)).toEqual({ decision: "allow" });
+
+  const read = raw(
+    desk,
+    "antigravity",
+    recorded("antigravity", FIXTURES.antigravity.shell, desk, [
+      ['"run_command"', '"view_file"'],
+    ]),
+  );
+  expect(read.status).toBe(0);
+  expect(JSON.parse(read.stdout)).toEqual({ decision: "allow" });
+});
