@@ -170,10 +170,15 @@ function notForSlugPenalty(
   if (!notFor) return 0;
   const ownLower = ownSlug.toLowerCase();
   if (ownLower.length >= 4 && lowerIntent.includes(ownLower)) return 0;
-  const cited = notFor.toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)+/g);
-  if (!cited) return 0;
-  for (const slug of cited) {
-    if (slug !== ownLower && slug.length >= 4 && lowerIntent.includes(slug)) {
+  const tokens = notFor.toLowerCase().split(/[^a-z0-9-]+/);
+  for (const raw of tokens) {
+    const slug = raw.replace(/^-+|-+$/g, "");
+    if (
+      slug.includes("-") &&
+      slug !== ownLower &&
+      slug.length >= 4 &&
+      lowerIntent.includes(slug)
+    ) {
       return 0.4;
     }
   }
